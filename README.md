@@ -65,7 +65,9 @@ How it works for people:
 
 ### Replying from the group post
 
-Posts from the bot have **✅ I'm coming** and **❌ Can't make it** buttons (for events, I'm going / Can't make it). A tap saves the reply straight away and updates the tally on the post; only the person who tapped sees the confirmation. It works for anyone who has logged in to the app once and linked their name. The bot applies the same checks as the app: replies close 3 hours after a training starts (or when an event ends), and changing from coming to can't needs a reason, so that, being late and leaving early go through the app button on the post. Last-minute changes still alert the exco chat.
+Posts from the bot have **✅ I'm coming** and **❌ Can't make it** buttons (for events, I'm going / Can't make it). A tap saves the reply straight away and updates the tally on the post; only the person who tapped sees the confirmation. It works for anyone who has logged in to the app once and linked their name. The bot applies the same checks as the app: replies close 3 hours after a training starts (or when an event ends), and last-minute changes alert the exco chat.
+
+Anything that needs a reason carries on in a private chat with the bot, so the reason never shows in the group: changing from coming to can't, and the **⏰ Late, leaving early or a reason** button (the bot asks which, then the time and reason; "4:15pm class until 4" in one message works too). The reason is saved privately, as in the app. Logging in to the app lets the bot message people; for anyone it can't message yet, the tap opens a chat with the bot and carries on there. `/cancel` drops a half-finished answer, and an unanswered question is forgotten after a day (kept in the `tgChats` collection, which only the Worker uses).
 
 Posting something also points the bot's button taps at the Worker (Telegram's `setWebhook`), so there's nothing to set up. Because of that, the bot no longer answers `getUpdates`. To find a chat's ID, add the bot to the chat and send `/chatid`.
 ## Deploy on merge

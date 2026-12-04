@@ -142,7 +142,7 @@ function trainingPost(env, date, session, counts) {
   ].filter((l, i, a) => l || a[i - 1]).join('\n');
   return { text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: { inline_keyboard: [
     [{ text: '✅ I\'m coming', callback_data: `r|${date}|yes` }, { text: '❌ Can\'t make it', callback_data: `r|${date}|no` }],
-    [{ text: '⏰ Late, leaving early or a reason', url: env.ALLOWED_ORIGIN }],
+    [{ text: '⏰ Late, leaving early or a reason', callback_data: `r|${date}|part` }],
   ] } };
 }
 async function announceTraining(request, env, cors) {
@@ -265,7 +265,8 @@ async function announceEvent(request, env, cors) {
 // ---------- Replying from the Telegram post ----------
 // Members tap ✅ or ❌ under a training or event the bot posted. Telegram sends the tap here; we work out who it is from
 // their Telegram account (the login they linked in the app), apply the same checks as the database rules, save the
-// reply, and update the tally on the post. Late, leaving early and reasons still go through the app.
+// reply, and update the tally on the post. Anything that needs a time or a reason (coming late, leaving early, or a
+// coming that turns into a can't) carries on in a private chat with the bot, so the reason never shows in the group.
 const tg = (env, method, body) => fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 // A secret derived from the bot token, so Telegram's calls can be told apart from anyone else's without a new setting.
 async function webhookSecret(env) {
@@ -304,56 +305,179 @@ async function telegramUpdate(request, env) {
   if (!env.BOT_TOKEN || !timingSafeEqual(request.headers.get('X-Telegram-Bot-Api-Secret-Token') || '', await webhookSecret(env))) return new Response('', { status: 403 });
   let update;
   try { update = await request.json(); } catch { return ok(); }
+  const incoming = update && update.message;
   // "/chatid" in any chat the bot is in: the bot replies with that chat's ID, for GROUP_CHAT_ID and EXCO_CHAT_ID.
-  const text = update && update.message && String(update.message.text || '');
+  const text = incoming && String(incoming.text || '');
   if (text && /^\/chatid(@\w+)?\b/i.test(text)) {
-    const chat = update.message.chat;
-    await tg(env, 'sendMessage', { chat_id: chat.id, text: `This chat's ID is ${chat.id}`, reply_to_message_id: update.message.message_id }).catch(() => {});
+    const chat = incoming.chat;
+    await tg(env, 'sendMessage', { chat_id: chat.id, text: `This chat's ID is ${chat.id}`, reply_to_message_id: incoming.message_id }).catch(() => {});
+    return ok();
+  }
+  // A message in someone's private chat with the bot: the time or reason they were asked for.
+  if (incoming && incoming.chat && incoming.chat.type === 'private' && incoming.from) {
+    try { await privateMessage(env, incoming); } catch (e) {
+      console.log('telegram dm error', String(e && e.message || e));
+      await dm(env, incoming.from.id, "Couldn't save that. Try again, or reply in the app.").catch(() => {});
+    }
     return ok();
   }
   const q = update && update.callback_query;
   if (!q || !q.id || !q.from) return ok();
-  const answer = (text, alert = false) => tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text, show_alert: alert });
-  const m = /^([re])\|([A-Za-z0-9_-]{1,40})\|(yes|no|1|0)$/.exec(String(q.data || ''));
+  const answer = (text, alert = false, url) => tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text, show_alert: alert, ...(url ? { url } : {}) });
+  // r = a training post, e = an event post, p = the choices in the private chat (late, early, or can't).
+  const m = /^([rep])\|([A-Za-z0-9_-]{1,40})\|(yes|no|part|late|early|1|0)$/.exec(String(q.data || ''));
   if (!m) { await answer(''); return ok(); }
   try {
-    const uid = `tg:${Number(q.from.id)}`;
     const token = await googleAccessToken(env);
-    const claim = await firestoreGet(env, token, `claims/${uid}`, true);
-    const memberId = claim && String(val(claim, 'memberId') || '');
-    const person = /^[A-Za-z0-9_-]{1,64}$/.test(memberId || '') ? await firestoreGet(env, token, `roster/${memberId}`, true) : null;
-    if (!person) { await answer('Open the app once and pick your name. After that you can reply right here.', true); return ok(); }
+    const me = await whoIs(env, token, q.from.id);
+    if (!me) { await answer('Open the app once and pick your name. After that you can reply right here.', true); return ok(); }
     const msg = q.message && q.message.chat ? { chat_id: q.message.chat.id, message_id: q.message.message_id } : null;
-    if (m[1] === 'r') await replyTraining(env, token, { date: m[2], status: m[3], memberId, uid, person, answer, msg });
-    else await replyEvent(env, token, { id: m[2], going: m[3] === '1', memberId, uid, answer, msg });
+    if (m[1] === 'e') await replyEvent(env, token, { id: m[2], going: m[3] === '1', memberId: me.memberId, uid: me.uid, answer, msg });
+    else if (m[1] === 'p') await pickPart(env, token, { date: m[2], status: m[3], tgId: q.from.id, answer, msg });
+    else await replyTraining(env, token, { date: m[2], status: m[3], tgId: q.from.id, ...me, answer, msg });
   } catch (e) {
     console.log('telegram reply error', String(e && e.message || e));
     await answer("Couldn't save that. Try again, or reply in the app.", true);
   }
   return ok();
 }
-async function replyTraining(env, token, { date, status, memberId, uid, person, answer, msg }) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !['yes', 'no'].includes(status)) return answer('');
+// Who a Telegram account is in the club: the name they linked in the app, if it's still on the roster.
+async function whoIs(env, token, tgId) {
+  const uid = `tg:${Number(tgId)}`;
+  const claim = await firestoreGet(env, token, `claims/${uid}`, true);
+  const memberId = claim && String(val(claim, 'memberId') || '');
+  const person = /^[A-Za-z0-9_-]{1,64}$/.test(memberId || '') ? await firestoreGet(env, token, `roster/${memberId}`, true) : null;
+  return person ? { uid, memberId, person } : null;
+}
+// A posted training that still takes replies (same as the rules: until 3 hours after the start), or why not.
+async function openTraining(env, token, date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { why: '' };
   const session = await firestoreGet(env, token, `sessions/${date}`, true);
-  if (!session || val(session, 'published') !== true) return answer('This training is no longer posted.', true);
-  const startsAt = Date.parse(`${date}T${val(session, 'start') || '15:30'}:00+08:00`), now = Date.now();
-  // Same as the rules: replies close 3 hours after the start.
-  if (now > startsAt + 3 * 3600 * 1000) return answer('Replies are closed for this training.', true);
+  if (!session || val(session, 'published') !== true) return { why: 'This training is no longer posted.' };
+  const startsAt = Date.parse(`${date}T${val(session, 'start') || '15:30'}:00+08:00`);
+  if (Date.now() > startsAt + 3 * 3600 * 1000) return { why: 'Replies are closed for this training.' };
+  return { session, startsAt };
+}
+const dayName = date => new Date(`${date}T12:00:00+08:00`).toLocaleDateString('en-SG', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Singapore' });
+const dm = (env, chatId, text, extra = {}) => tg(env, 'sendMessage', { chat_id: chatId, text, disable_web_page_preview: true, ...extra });
+const ask = (env, chatId, text, placeholder) => dm(env, chatId, text, { reply_markup: { force_reply: true, input_field_placeholder: placeholder } });
+let botName = '';
+async function botUsername(env) {
+  if (!botName) { const b = await (await tg(env, 'getMe', {})).json().catch(() => null); botName = (b && b.ok && b.result.username) || ''; }
+  return botName;
+}
+
+async function replyTraining(env, token, { date, status, tgId, memberId, uid, person, answer, msg }) {
+  if (!['yes', 'no', 'part'].includes(status)) return answer('');
+  const t = await openTraining(env, token, date);
+  if (!t.session) return answer(t.why, !!t.why);
   const id = `${date}_${memberId}`;
   const cur = await firestoreGet(env, token, `rsvps/${id}`, true);
   const curStatus = cur ? (val(cur, 'status') || (val(cur, 'going') ? 'yes' : 'no')) : '';
-  if (curStatus === status) return answer(status === 'yes' ? "You're already down as coming." : "You're already down as can't make it.");
-  // Same as the rules: going from coming to not coming needs a reason, which only the app can collect.
-  if (status === 'no' && cur && val(cur, 'going') === true) return answer("Changing from coming to can't needs a reason for the excos. Tap \"Late, leaving early or a reason\" to do it in the app.", true);
+  if (status !== 'part' && curStatus === status) return answer(status === 'yes' ? "You're already down as coming." : "You're already down as can't make it.");
+  // Late, leaving early, or a coming that turns into a can't: these need a reason for the excos (same as the rules),
+  // so the bot asks for it in a private chat.
+  if (status === 'part' || (status === 'no' && val(cur, 'going') === true)) {
+    const step = status === 'part' ? 'pick' : 'reason';
+    const sent = await startChat(env, token, { tgId, date, status: status === 'part' ? '' : 'no', step, msg });
+    if (sent) return answer('I\'ve messaged you privately 👋 Reply to the bot there.');
+    // The bot can't message someone who never opened a chat with it. This opens the chat and carries on there.
+    const bot = await botUsername(env);
+    return bot ? answer('', false, `https://t.me/${bot}?start=${status === 'part' ? 'p' : 'n'}_${date}`)
+      : answer('Open a chat with the bot and press Start, then tap the button again.', true);
+  }
+  await saveTraining(env, token, { date, status, memberId, uid, person, cur, ...t, msg });
+  await answer(status === 'yes' ? "✅ You're down as coming. See you there!" : "❌ Got it, you can't make it.");
+}
+// Opens the private chat for a training: asks late / early / can't, or straight away for the reason.
+async function startChat(env, token, { tgId, date, status, step, msg }) {
+  const day = dayName(date);
+  const res = step === 'pick'
+    ? await dm(env, tgId, `Training on ${day}. Which one?`, { reply_markup: { inline_keyboard: [
+      [{ text: '⏰ Coming late', callback_data: `p|${date}|late` }, { text: '🏃 Leaving early', callback_data: `p|${date}|early` }],
+      [{ text: '❌ Can\'t make it after all', callback_data: `p|${date}|no` }],
+    ] } })
+    : await ask(env, tgId, `You were down as coming on ${day}. What's the reason you can't make it now? Only the excos see it.`, 'e.g. fell sick');
+  if (!res.ok) return false;
+  await fsSet(env, token, `tgChats/${Number(tgId)}`, { date, status, step, at: new Date().toISOString(), ...(msg ? { post: `${msg.chat_id}|${msg.message_id}` } : {}) });
+  return true;
+}
+// The late / early / can't choice in the private chat.
+async function pickPart(env, token, { date, status, tgId, answer }) {
+  if (!['late', 'early', 'no'].includes(status)) return answer('');
+  const t = await openTraining(env, token, date);
+  if (!t.session) return answer(t.why, !!t.why);
+  const chat = await firestoreGet(env, token, `tgChats/${Number(tgId)}`, true);
+  const post = chat && val(chat, 'date') === date ? val(chat, 'post') || '' : '';
+  await fsSet(env, token, `tgChats/${Number(tgId)}`, { date, status, step: status === 'no' ? 'reason' : 'time', at: new Date().toISOString(), ...(post ? { post } : {}) });
+  await answer('');
+  if (status === 'no') return ask(env, tgId, "What's the reason you can't make it? Only the excos see it.", 'e.g. fell sick');
+  return ask(env, tgId, `What time will you ${status === 'late' ? 'get there' : 'leave'}? You can add the reason too, like "${status === 'late' ? '4:15pm class until 4' : '5:30pm dinner with family'}".`, status === 'late' ? 'e.g. 4:15pm class until 4' : 'e.g. 5:30pm');
+}
+// "4", "4:15", "4.15pm", "16:15", "1615" -> "16:15". Times without am/pm from 1 to 9 are taken as afternoon.
+function parseTime(s) {
+  const m = /^\s*(\d{1,2})(?:[:.h]?(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.|a|p)?(?![\w:])/i.exec(s);
+  if (!m) return null;
+  let h = Number(m[1]); const min = Number(m[2] || 0), ap = (m[3] || '').toLowerCase();
+  if (h > 23 || min > 59 || (ap && (h < 1 || h > 12))) return null;
+  if (ap.startsWith('p') && h < 12) h += 12; else if (ap.startsWith('a') && h === 12) h = 0; else if (!ap && h >= 1 && h <= 9) h += 12;
+  return { time: `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`, rest: s.slice(m[0].length).replace(/^[\s,;:.\-–—]+/, '').trim() };
+}
+async function privateMessage(env, message) {
+  const tgId = message.from.id, text = String(message.text || '').trim();
+  const token = await googleAccessToken(env);
+  const me = await whoIs(env, token, tgId);
+  const help = 'To reply to a training, tap a button under its post in the group.';
+  if (!me) return dm(env, tgId, `Open the app once and pick your name. After that you can reply right here.\n${env.ALLOWED_ORIGIN || ''}`);
+  // Opened from the link when the bot couldn't message them first: "/start p_<date>" (late or early) or "n_<date>" (a reason for a can't).
+  const start = /^\/start(?:\s+([pn])_(\d{4}-\d{2}-\d{2}))?$/.exec(text);
+  if (start) {
+    if (!start[1]) return dm(env, tgId, `Hi ${String(val(me.person, 'name') || '').split(' ')[0]}! ${help}`);
+    const date = start[2], t = await openTraining(env, token, date);
+    if (!t.session) return dm(env, tgId, t.why || help);
+    return startChat(env, token, { tgId, date, status: start[1] === 'p' ? '' : 'no', step: start[1] === 'p' ? 'pick' : 'reason' });
+  }
+  const path = `tgChats/${Number(tgId)}`;
+  const chat = await firestoreGet(env, token, path, true);
+  // A question left unanswered for more than a day is forgotten.
+  if (!chat || !(Date.now() - Date.parse(val(chat, 'at')) < 24 * 3600 * 1000)) return dm(env, tgId, help);
+  if (/^\/cancel\b/i.test(text)) { await fsDelete(env, token, path); return dm(env, tgId, 'OK, nothing changed.'); }
+  const date = String(val(chat, 'date') || ''), status = String(val(chat, 'status') || ''), step = String(val(chat, 'step') || '');
+  if (!text || text.startsWith('/')) return dm(env, tgId, step === 'pick' ? 'Tap one of the buttons above.' : 'Type your answer here, or /cancel.');
+  if (step === 'pick') return dm(env, tgId, 'Tap one of the buttons above first.');
+  const t = await openTraining(env, token, date);
+  if (!t.session) { await fsDelete(env, token, path); return dm(env, tgId, t.why || help); }
+  let time = String(val(chat, 'time') || ''), reason = '';
+  if (step === 'time') {
+    const p = parseTime(text);
+    if (!p) return ask(env, tgId, 'I didn\'t catch the time. Send it like 4:15pm.', 'e.g. 4:15pm');
+    time = p.time; reason = p.rest;
+    if (!reason) {
+      await fsSet(env, token, path, { date, status, step: 'reason', time, at: new Date().toISOString(), ...(val(chat, 'post') ? { post: val(chat, 'post') } : {}) });
+      return ask(env, tgId, 'And the reason? Only the excos see it.', status === 'late' ? 'e.g. class until 4' : 'e.g. dinner with family');
+    }
+  } else reason = text;
+  reason = reason.slice(0, 200);
+  const [pc, pm] = String(val(chat, 'post') || '').split('|');
+  const msg = pc && pm ? { chat_id: pc, message_id: Number(pm) } : null;
+  const cur = await firestoreGet(env, token, `rsvps/${date}_${me.memberId}`, true);
+  await saveTraining(env, token, { date, status, time, reason, memberId: me.memberId, uid: me.uid, person: me.person, cur, ...t, msg });
+  await fsDelete(env, token, path);
+  const when = time ? ` (${status === 'late' ? 'arriving' : 'at'} ${clock(time)})` : '';
+  return dm(env, tgId, `${status === 'no' ? '❌' : '✅'} Got it: ${STATUS[status].toLowerCase()}${when} on ${dayName(date)}. The excos can see your reason.`);
+}
+// Saves a training reply the way the app does: the reply, the private note with the time and reason (or none),
+// an alert to the excos for a last-minute change, and the new tally on the group post.
+async function saveTraining(env, token, { date, status, time = '', reason = '', memberId, uid, person, cur, session, startsAt, msg }) {
+  const id = `${date}_${memberId}`;
+  const curStatus = cur ? (val(cur, 'status') || (val(cur, 'going') ? 'yes' : 'no')) : '';
   const prev = cur ? (curStatus === status ? val(cur, 'prev') || '' : curStatus) : '';
   const at = new Date().toISOString();
-  // A plain yes or a first no needs no note, so any old one is cleared, as the app does.
-  await fsDelete(env, token, `rsvpNotes/${id}`);
+  if (reason) await fsSet(env, token, `rsvpNotes/${id}`, { date, memberId, reason, uid, at, ...(time && status !== 'no' && status !== 'yes' ? { time } : {}) });
+  else await fsDelete(env, token, `rsvpNotes/${id}`);
   await fsSet(env, token, `rsvps/${id}`, { date, memberId, going: status !== 'no', status, uid, at, ...(prev ? { prev } : {}) });
-  await answer(status === 'yes' ? "✅ You're down as coming. See you there!" : "❌ Got it, you can't make it.");
-  // Last-minute change: tell the excos, like a reply from the app does.
-  if (env.EXCO_CHAT_ID && startsAt - now < 6 * 3600 * 1000 && (status !== 'yes' || prev)) {
-    await tg(env, 'sendMessage', { chat_id: env.EXCO_CHAT_ID, text: excoAlertText(val(person, 'name'), date, status, prev, '', ''), disable_web_page_preview: true }).catch(() => {});
+  if (env.EXCO_CHAT_ID && startsAt - Date.now() < 6 * 3600 * 1000 && (status !== 'yes' || prev)) {
+    await tg(env, 'sendMessage', { chat_id: env.EXCO_CHAT_ID, text: excoAlertText(val(person, 'name'), date, status, prev, time ? clock(time) : '', reason), disable_web_page_preview: true }).catch(() => {});
   }
   if (msg) {
     const counts = await countReplies(env, token, 'rsvps', 'date', date);
