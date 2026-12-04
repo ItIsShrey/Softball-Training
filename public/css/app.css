@@ -309,3 +309,8 @@ details[open] summary{margin-bottom:8px}
   body.coach .toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 }
 .ev-notes{font-size:14px;line-height:1.5;color:var(--ink);background:var(--tint);border-radius:10px;padding:10px 12px;white-space:normal;overflow-wrap:anywhere}
+.term-list{display:grid;gap:4px;max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:8px}
+.term-list .check>span{display:inline-flex;align-items:center;gap:8px}
+button.primary.danger{background:var(--bad);border-color:var(--bad);color:var(--surface)}
+button.primary.danger:hover{background:var(--bad);filter:brightness(1.08)}
+.term-list .av{flex:none}

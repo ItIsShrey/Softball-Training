@@ -39,7 +39,7 @@ const byOrder=(a,b)=>(a.order??0)-(b.order??0)||String(a.name).localeCompare(b.n
 const av=(m,size=28)=>m?avatar(m.name,S.photos[m.id],size,m.id):'';
 function nextTraining(){for(let i=0;i<7;i++){const d=sgDate(Date.now()+i*864e5);if(dow(d)===3||dow(d)===5)return d}return sgToday()}
 
-const S={db:null,user:null,events:{},evReplies:{},ev:null,photos:{},links:{},roster:{},rsvps:{},rinfo:{},offline:false,readOnly:false,status:'loading',ready:{m:0,d:0,s:0},luTeam:0,luView:'field',sel:null,drag:null,suppressClick:false,
+const S={db:null,user:null,claims:[],reqs:[],term:null,restore:null,loadFrom:'',events:{},evReplies:{},ev:null,photos:{},links:{},roster:{},rsvps:{},rinfo:{},offline:false,readOnly:false,status:'loading',ready:{m:0,d:0,s:0},luTeam:0,luView:'field',sel:null,drag:null,suppressClick:false,
   members:[],drills:[],sessions:{},view:'plan',draft:null,dirty:false,blocksEdited:false,
   mf:null,df:null,paste:'',pasteMsg:'',confirm:null,admins:[],reqs:[],exCode:'',exName:'',planDate:null,calMonth:null,calSel:null};
 S.calSel=nextTraining();S.calMonth=S.calSel.slice(0,7);
@@ -303,6 +303,66 @@ function requestsHTML(){
         ${other?'<div class="small" style="color:var(--warn)">That name is already linked to another Telegram account. Approving moves it here.</div>':''}</div>
         <div class="row"><button class="primary" data-act="reqOk" data-id="${esc(r.id)}">Approve</button><button class="ghost danger" data-act="reqNo" data-id="${esc(r.id)}">${S.confirm==='rq'+r.id?'Tap again':'Not them'}</button></div></div>`}).join('')}</div></section>`;
 }
+// ---------- Club data: backup, restore, and starting a new term ----------
+const BACKUP=['members','roster','drills','sessions','events','rsvps','rsvpNotes','eventReplies','photos','tgIndex','claims','admins'];
+function dataHTML(){
+  const t=S.term,ms=[...S.members].sort((a,b)=>a.name.localeCompare(b.name));
+  const n=t?Object.values(t.leave).filter(Boolean).length:0;
+  const rs=S.restore;
+  return `<section class="card"><h2>Club data</h2>
+    <p class="small muted" style="margin:0">The free plan keeps no backups of its own. Download one now and then, and before big changes.</p>
+    <div class="row"><button data-act="backup"${S.busy?' disabled':''}>${S.busy?'Working…':'Download backup'}</button>
+      <label class="btnlink" style="background:var(--surface);color:var(--ink);border:1px solid var(--line2)">Load a backup<input type="file" id="restore-file" accept="application/json,.json" hidden></label></div>
+    ${rs?`<div class="banner"><b>Load this backup?</b> From ${esc(rs.when)}: ${esc(rs.summary)}. Records with the same name are replaced; nothing else is deleted. Logins and excos are not changed.
+      <div class="row" style="margin-top:8px"><button class="primary" data-act="restoreGo"${S.busy?' disabled':''}>${S.confirm==='restore'?'Tap again to load it':'Load it'}</button><button class="ghost" data-act="restoreCancel">Cancel</button></div></div>`:''}
+  </section>
+  <section class="card"><div class="card-h"><h2>New term</h2><button class="ghost" data-act="termOpen">${t?'Close':'Start'}</button></div>
+    <p class="small muted" style="margin:0">Tick everyone who has left. They're removed with their Telegram link, @username and photo, so they can't log in any more. Past trainings and replies are kept. A backup downloads first.</p>
+    ${t?`<div class="row small"><button class="ghost" data-act="termAll" data-v="1">Tick all</button><button class="ghost" data-act="termAll" data-v="0">Untick all</button><span class="muted">${n} leaving</span></div>
+      <div class="term-list">${ms.map(m=>`<label class="check"><input type="checkbox" data-term="${esc(m.id)}"${t.leave[m.id]?' checked':''}><span>${av(m,24)}${esc(m.name)}${S.links[m.id]?' <span class="muted small">· linked</span>':''}</span></label>`).join('')}</div>
+      <div class="row"><button class="primary danger" data-act="termGo"${n&&!S.busy?'':' disabled'}>${S.busy?'Working…':S.confirm==='term'?`Tap again to remove ${n}`:`Back up and remove ${n}`}</button></div>`:''}
+  </section>`;
+}
+// Everything stored for these members, except their past replies: name, details, @username, Telegram links, photo, open link requests.
+async function removeMembers(ids){
+  const ops=[];
+  for(const id of ids){const m=S.members.find(m=>m.id===id);
+    ops.push(['delete','members/'+id],['delete','roster/'+id],['delete','photos/'+id]);
+    if(m&&m.tg)ops.push(['delete','tgIndex/'+m.tg]);
+    S.claims.filter(c=>c.memberId===id).forEach(c=>ops.push(['delete','claims/'+c.uid]));
+    S.reqs.filter(r=>r.memberId===id).forEach(r=>ops.push(['delete','linkRequests/'+r.id]))}
+  for(let i=0;i<ops.length;i+=400)await S.db.batch(ops.slice(i,i+400));
+}
+// Firestore dates become {"__time": "..."} in the file and turn back into dates when loaded.
+const toPlain=v=>v&&typeof v.toDate==='function'?{__time:v.toDate().toISOString()}:Array.isArray(v)?v.map(toPlain):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,toPlain(x)])):v;
+const fromPlain=v=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===1&&typeof v.__time==='string'?new Date(v.__time):Array.isArray(v)?v.map(fromPlain):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,fromPlain(x)])):v;
+async function downloadBackup(){
+  const out={app:'smu-softball',version:2,at:new Date().toISOString(),by:S.user.uid,collections:{}};let n=0;
+  for(const c of BACKUP){const snap=await S.db.collection(c).get();out.collections[c]=Object.fromEntries(snap.docs.map(d=>[d.id,toPlain(d.data())]));n+=snap.docs.length}
+  // The roster import reads these two lists, so this file also works there.
+  out.members=Object.entries(out.collections.members).map(([id,v])=>({id,...v}));
+  out.drills=Object.entries(out.collections.drills).map(([id,v])=>({id,...v}));
+  const blob=new Blob([JSON.stringify(out)],{type:'application/json'}),url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download=`smu-softball-backup-${sgToday()}.json`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);
+  return n;
+}
+const RESTORE=['members','roster','drills','sessions','events','rsvps','rsvpNotes','eventReplies','photos','tgIndex'];
+async function readBackup(file){
+  let data;try{data=JSON.parse(await file.text())}catch(e){return toast("That file isn't a planner backup.")}
+  if(!data||data.app!=='smu-softball'||!data.collections)return toast("That file isn't a planner backup.");
+  const c=data.collections,count=k=>Object.keys(c[k]||{}).length;
+  S.restore={data,when:data.at?new Date(data.at).toLocaleString('en-SG',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Singapore'}):'an unknown date',
+    summary:`${count('members')} members, ${count('drills')} drills, ${count('sessions')} trainings, ${count('events')} events, ${count('rsvps')+count('eventReplies')} replies`};
+  render();
+}
+async function restoreBackup(data){
+  const ops=[];
+  for(const c of RESTORE)for(const [id,v] of Object.entries(data.collections[c]||{})){
+    if(!/^[^/]{1,200}$/.test(id))continue;let d=fromPlain(v);
+    if(c==='photos')d={src:String(d.src||''),by:S.user.uid,at:String(d.at||'').slice(0,40)};
+    ops.push(['set',c+'/'+id,d])}
+  for(let i=0;i<ops.length;i+=400)await S.db.batch(ops.slice(i,i+400));
+}
 function adminName(a){if(a.name)return a.name;const mid=Object.keys(S.links).find(k=>S.links[k]===a.id);const m=mid&&S.members.find(m=>m.id===mid);return m?m.name:''}
 // Posting a training to the club's Telegram group. The Worker checks you're an exco and that it's published.
 function postHTML(d){
@@ -388,7 +448,7 @@ function membersHTML(){
       <div class="row"><button data-act="tgPasteSave">Save usernames</button><span class="small muted">${esc(S.tgMsg||'')}</span></div></div></details></section>`;
   const pins=ms.length?tgCard
     :`<section class="card"><h2>Import roster</h2><p class="small muted" style="margin:0">Load the backup file with your members and drills to get started.</p><input type="file" id="import-file" accept="application/json,.json"></section>`;
-  return `${requestsHTML()}<div class="cols"><div class="stack">${form}${pins}${excosHTML()}</div><div class="stack">${summary}${list}</div></div>`;
+  return `${requestsHTML()}<div class="cols"><div class="stack">${form}${pins}${excosHTML()}${dataHTML()}</div><div class="stack">${summary}${list}</div></div>`;
 }
 
 function drillsHTML(){
@@ -590,7 +650,7 @@ const A={
   stdel({i,j}){S.draft.blocks[+i].stations.splice(+j,1);S.blocksEdited=true;markDirty()},
   rebuild(){if(!armConfirm('rebuild'))return;S.draft.blocks=autoBlocks(S.draft);S.blocksEdited=false;markDirty()},
   open({date}){location.hash='plan/'+date},
-  calPick({date}){S.calSel=date;S.calMonth=date.slice(0,7);S.ev=null},
+  calPick({date}){S.calSel=date;S.calMonth=date.slice(0,7);S.ev=null;needMonth(S.calMonth)},
   evNew({date}){S.ev=newEvent(date);toForm()},
   evEdit({id}){const e=S.events[id];if(e)S.ev={...newEvent(e.date),...e,id};toForm()},
   evClose(){S.ev=null},
@@ -616,7 +676,7 @@ const A={
     try{await announceEvent(f.id);toast('Posted to the group')}
     catch(e){toast(e.message==='no_chat'?'The bot has no group set up yet.':e.message==='not_published'?'Save it with "Members can see this event" ticked first.':"Couldn't post it. Try again.")}
     S.posting=false;render()},
-  calMove({n}){const [y,m]=S.calMonth.split('-').map(Number);const d=new Date(y,m-1+(+n),1);S.calMonth=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`},
+  calMove({n}){const [y,m]=S.calMonth.split('-').map(Number);const d=new Date(y,m-1+(+n),1);S.calMonth=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;needMonth(S.calMonth)},
   calToday(){const t=sgToday();S.calMonth=t.slice(0,7);S.calSel=t},
   openPlan({date}){location.hash='plan/'+date},
   backCal(){if(S.draft)S.calSel=S.draft.date;location.hash='plan'},
@@ -663,7 +723,18 @@ const A={
     if(await write(async()=>{await ref.set({name,level:f.level,pos:f.pos,gender:f.gender,active:old?.active??true,...(tg?{tg}:{})});await S.db.doc('roster/'+ref.id).set({name});await setTgIndex(ref.id,old?.tg,tg)},f.id?'Member updated':`${name} added`)){S.mf=newMemberForm();render()}},
   rsvpYes(){const d=S.draft,rv=S.rsvps[d.date]||{};S.members.forEach(m=>{if(rv[m.id]===true&&!d.attendees.includes(m.id)){d.attendees.push(m.id);d.teams[m.id]=smallestTeam(d)}});markDirty()},
   async signout(){await logOut();location.reload()},
-  async mdel({id}){if(!armConfirm('m'+id))return;await write(async()=>{await S.db.doc('members/'+id).delete();await S.db.doc('roster/'+id).delete();const m=S.members.find(m=>m.id===id);if(m&&m.tg)await S.db.doc('tgIndex/'+m.tg).delete()},'Member removed');if(S.mf.id===id)S.mf=newMemberForm();render()},
+  async mdel({id}){if(!armConfirm('m'+id))return;await write(()=>removeMembers([id]),'Member removed');if(S.mf.id===id)S.mf=newMemberForm();render()},
+  termOpen(){S.term=S.term?null:{leave:{}}},
+  termAll({v}){S.term.leave=v==='1'?Object.fromEntries(S.members.map(m=>[m.id,true])):{}},
+  async termGo(){const ids=Object.keys(S.term.leave).filter(id=>S.term.leave[id]);if(!ids.length||!armConfirm('term'))return;
+    S.busy=true;render();
+    try{await downloadBackup()}catch(e){S.busy=false;return toast("Couldn't make the backup, so nobody was removed.")}
+    if(await write(()=>removeMembers(ids),`Removed ${ids.length} member${ids.length>1?'s':''}. A backup was downloaded first.`))S.term=null;
+    S.busy=false;render()},
+  async backup(){S.busy=true;render();try{const n=await downloadBackup();toast(`Backup downloaded (${n} records)`)}catch(e){toast("Couldn't make the backup. Try again.")}S.busy=false;render()},
+  restoreCancel(){S.restore=null},
+  async restoreGo(){if(!S.restore||!armConfirm('restore'))return;S.busy=true;render();
+    if(await write(()=>restoreBackup(S.restore.data),'Backup loaded'))S.restore=null;S.busy=false;render()},
   dvenue({v}){const a=S.df.venues;const i=a.indexOf(v);i>=0?a.splice(i,1):a.push(v)},
   dedit({id}){const x=S.drills.find(x=>x.id===id);if(x){S.df={id:x.id,name:x.name,minutes:x.minutes,category:x.category,venues:[...(x.venues||[])],station:!!x.station,auto:!!x.auto,notes:x.notes||'',order:x.order};scrollTo({top:0})}},
   dcancel(){S.df=newDrillForm()},
@@ -693,10 +764,12 @@ document.addEventListener('change',e=>{
   if('evpub' in el.dataset){if(S.ev)S.ev.published=el.checked;return}
   if(el.dataset.fb){d[el.dataset.fb]=el.checked;if(el.dataset.fb==='published'&&!el.checked)d.teamsVisible=false;markDirty();render();return}
   if(el.id==='import-file'&&el.files[0]){importBackup(el.files[0]);return}
+  if(el.dataset.term){if(S.term)S.term.leave[el.dataset.term]=el.checked;render();return}
+  if(el.id==='restore-file'&&el.files[0]){readBackup(el.files[0]);el.value='';return}
   if(el.dataset.exPick){const tg=el.value;if(tg){const mid=Object.keys(S.links).find(k=>S.links[k]===tg);const m=S.members.find(m=>m.id===mid);S.exCode=tg;S.exName=m?m.name:''}render();return}
   if(el.dataset.f==='evenGender'){d.evenGender=el.checked;balanceTeams(d);markDirty();render();return}
   if(el.dataset.f){const k=el.dataset.f,v=el.value;if(!v)return;
-    if(k==='date'){history.replaceState(null,'','#plan/'+v);S.planDate=v;S.calSel=v;S.calMonth=v.slice(0,7);S.draft=loadDraft(v)}
+    if(k==='date'){history.replaceState(null,'','#plan/'+v);S.planDate=v;S.calSel=v;S.calMonth=v.slice(0,7);needMonth(v);S.draft=loadDraft(v)}
     else{d[k]=v;if(k==='venue'){const want=venueKind(v)==='MPSH'?3:2;if(!S.blocksEdited){d.numTeams=want;balanceTeams(d)}}
       if(!S.blocksEdited)d.blocks=autoBlocks(d);markDirty()}
     render();return}
@@ -709,7 +782,7 @@ document.addEventListener('change',e=>{
 
 function route(){const [v,date]=location.hash.slice(1).split('/');S.view=['plan','members','drills'].includes(v)?v:'plan';
   S.planDate=S.view==='plan'&&/^\d{4}-\d{2}-\d{2}$/.test(date||'')?date:null;S.sel=null;S.confirm=null;
-  if(S.planDate){S.calSel=S.planDate;S.calMonth=S.planDate.slice(0,7);syncDraft()}
+  if(S.planDate){S.calSel=S.planDate;S.calMonth=S.planDate.slice(0,7);needMonth(S.planDate);syncDraft()}
   render();if(S.planDate)scrollTo({top:0})}
 const dataReady=()=>S.ready.m&&S.ready.d&&S.ready.s;
 function syncDraft(){if(S.planDate&&dataReady()&&(!S.draft||S.draft.date!==S.planDate))S.draft=loadDraft(S.planDate)}
@@ -742,6 +815,15 @@ async function syncRoster(){
   if(rosterSynced||!S.ready.r)return;rosterSynced=true;
   for(const m of S.members){if(S.roster[m.id]!==m.name)await S.db.doc('roster/'+m.id).set({name:m.name}).catch(()=>{})}
 }
+let gotEvents=()=>{},stopPlans=()=>{};
+function watchPlans(){
+  stopPlans();const from=S.loadFrom;
+  const a=db.collection('sessions').where('__name__','>=',from).onSnapshot(s=>{S.sessions=Object.fromEntries(s.docs.map(x=>[x.id,x.data()]));S.ready.s=1;afterData()},e=>{if(e&&e.code==='permission-denied'){S.status='denied';render()}});
+  const b=db.collection('events').where('date','>=',from).onSnapshot(s=>gotEvents(s),()=>{});
+  stopPlans=()=>{a();b()};
+}
+// Called when the calendar or a plan moves to an earlier month than what's loaded.
+function needMonth(ym){const from=String(ym).slice(0,7)+'-01';if(S.loadFrom&&/^\d{4}-\d{2}-01$/.test(from)&&from<S.loadFrom){S.loadFrom=from;watchPlans()}}
 function start(){
   S.status='loading';render();S.db=db;
   // Replies and reasons from the last 90 days only, so opening the planner doesn't download every reply ever made.
@@ -749,17 +831,18 @@ function start(){
   const fail=e=>{if(e&&e.code==='permission-denied'){S.status='denied';render()}};
   db.collection('members').onSnapshot(s=>{S.members=s.docs.map(x=>({id:x.id,...x.data()}));S.ready.m=1;afterData();syncRoster()},fail);
   db.collection('drills').onSnapshot(s=>{S.drills=s.docs.map(x=>({id:x.id,...x.data()}));S.ready.d=1;afterData()},fail);
-  db.collection('sessions').onSnapshot(s=>{S.sessions=Object.fromEntries(s.docs.map(x=>[x.id,x.data()]));S.ready.s=1;afterData()},fail);
   db.collection('roster').onSnapshot(s=>{S.roster=Object.fromEntries(s.docs.map(x=>[x.id,x.data().name]));S.ready.r=1;syncRoster()},fail);
-  db.collection('claims').onSnapshot(s=>{const o={};s.docs.forEach(x=>{const v=x.data();if(x.id.startsWith('tg:'))o[v.memberId]=x.id});S.links=o;if(S.status==='ok')render()},()=>{});
+  db.collection('claims').onSnapshot(s=>{const o={};S.claims=s.docs.map(x=>({uid:x.id,memberId:x.data().memberId}));s.docs.forEach(x=>{const v=x.data();if(x.id.startsWith('tg:'))o[v.memberId]=x.id});S.links=o;if(S.status==='ok')render()},()=>{});
   db.collection('linkRequests').onSnapshot(s=>{S.reqs=s.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>String(a.at).localeCompare(String(b.at)));if(S.status==='ok')render()},()=>{});
   db.collection('admins').onSnapshot(s=>{S.admins=s.docs.map(x=>({id:x.id,...x.data()})).sort((a,b)=>(adminName(a)||a.id).localeCompare(adminName(b)||b.id));if(S.status==='ok')render()},()=>{});
+  // Trainings and events from 3 months back; going further back on the calendar loads more (see needMonth).
   // Event replies only for events in the last 90 days and ahead.
   let evKey='',stopEv=()=>{};
-  db.collection('events').onSnapshot(s=>{S.events=Object.fromEntries(s.docs.map(x=>[x.id,{...x.data(),id:x.id}]));
+  gotEvents=s=>{S.events=Object.fromEntries(s.docs.map(x=>[x.id,{...x.data(),id:x.id}]));
     const ids=Object.values(S.events).filter(e=>e.date>=since).map(e=>e.id).sort(),k=ids.join();
     if(k!==evKey){evKey=k;stopEv();stopEv=db.watchIn('eventReplies','eventId',ids,s=>{const o={};s.docs.forEach(x=>{const v=x.data();(o[v.eventId]=o[v.eventId]||{})[v.memberId]=v.going});S.evReplies=o;if(S.status==='ok')render()},()=>{})}
-    if(S.status==='ok')render()},()=>{});
+    if(S.status==='ok')render()};
+  {const back=sgDate(Date.now()-92*864e5).slice(0,7)+'-01',cal=String(S.calMonth||'').slice(0,7)+'-01';S.loadFrom=cal<back&&/^\d{4}-\d{2}-01$/.test(cal)?cal:back;watchPlans()}
   db.collection('photos').onSnapshot(s=>{S.photos=Object.fromEntries(s.docs.map(x=>[x.id,x.data().src||'']));if(S.status==='ok')render()},()=>{});
   let raw=[],notes={};
   const mergeReplies=()=>{const o={},inf={};raw.forEach(v=>{(o[v.date]=o[v.date]||{})[v.memberId]=v.going;(inf[v.date]=inf[v.date]||{})[v.memberId]={...v,...(notes[v.date+'_'+v.memberId]||{})}});S.rsvps=o;S.rinfo=inf;if(S.status==='ok')render()};

@@ -251,3 +251,30 @@ test('the member page queries: upcoming posted trainings, and replies for a few 
   assert.deepEqual(r.docs.map(d => d.id), ['e1_m1']);
   await assertFails(getDocs(query(collection(db, 'sessions'), where('__name__', '>=', '2025-01-01'))));
 });
+
+test('a removed member loses access even if their old link is left behind', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'events', 'e1'), { type: 'social', date: '2030-01-01', published: true, endsAt: new Date(Date.now() + 864e5) });
+    await deleteDoc(doc(db, 'roster', 'm1'));
+    await deleteDoc(doc(db, 'members', 'm1'));
+  });
+  const db = as(MEMBER);
+  await assertFails(getDoc(doc(db, 'sessions', DATE)));
+  await assertFails(getDocs(collection(db, 'rsvps')));
+  await assertFails(setDoc(doc(db, 'rsvps', `${DATE}_m1`), reply()));
+  await assertFails(setDoc(doc(db, 'eventReplies', 'e1_m1'), { eventId: 'e1', memberId: 'm1', going: true, uid: MEMBER, at: 'now' }));
+  await assertFails(getDoc(doc(db, 'photos', 'm2')));
+});
+
+test('excos remove a member and everything linked to them in one go', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'photos', 'm1'), { src: '', by: 'x', at: 'now' });
+    await setDoc(doc(db, 'linkRequests', 'tg:777'), { memberId: 'm1', tgName: 'x', tgUsername: '', at: 'now' });
+  });
+  const db = as(EXCO), b = writeBatch(db);
+  for (const p of ['members/m1', 'roster/m1', 'claims/' + MEMBER, 'photos/m1', 'linkRequests/tg:777', 'tgIndex/newbie_user']) b.delete(doc(db, p));
+  await assertSucceeds(b.commit());
+  await assertFails(deleteDoc(doc(as(MEMBER), 'claims', 'tg:201')));
+});

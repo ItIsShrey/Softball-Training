@@ -25,6 +25,9 @@ export default {
     if (request.method === 'POST' && url.pathname === '/notify') {
       return notifyExcos(request, env, cors).catch(e => { console.log('notify error', String(e && e.message || e)); return new Response(null, { status: 204, headers: cors }); });
     }
+    if (request.method === 'POST' && url.pathname === '/link-request') {
+      return linkRequestAlert(request, env, cors).catch(e => { console.log('link request error', String(e && e.message || e)); return new Response(null, { status: 204, headers: cors }); });
+    }
     if (request.method === 'POST' && url.pathname === '/announce-event') {
       return announceEvent(request, env, cors).catch(e => { console.log('announce event error', String(e && e.message || e)); return json({ error: 'failed' }, 500, cors); });
     }
@@ -154,6 +157,43 @@ async function announceTraining(request, env, cors) {
     body: JSON.stringify({ fields: { announcedAt: { stringValue: announcedAt } } }),
   });
   return json({ ok: true, announcedAt }, 200, cors);
+}
+
+// Tells the excos' chat that someone logged in and asked to be linked to a name, so they don't wait unseen.
+// Only the login that made the request can trigger it, once per request, and only just after it was made.
+async function linkRequestAlert(request, env, cors) {
+  const done = why => { if (why) console.log('link alert skipped:', why); return new Response(null, { status: 204, headers: cors }); };
+  if (!env.EXCO_CHAT_ID || !env.FIREBASE_PROJECT_ID) return done('EXCO_CHAT_ID or FIREBASE_PROJECT_ID not set');
+  let body;
+  try { body = await request.json(); } catch { return json({ error: 'bad_request' }, 400, cors); }
+  const uid = await verifyIdToken(env, String((body && body.idToken) || ''));
+  if (!uid) return done('not signed in');
+  const token = await googleAccessToken(env);
+  const req = await firestoreGet(env, token, `linkRequests/${uid}`, true);
+  if (!req) return done('no request');
+  if (!(Date.now() - Date.parse(req.updateTime) < 5 * 60 * 1000)) return done('request not made in the last 5 minutes');
+  const memberId = String(val(req, 'memberId') || '');
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(memberId)) return done('bad member id');
+  const person = await firestoreGet(env, token, `roster/${memberId}`, true);
+  if (!person) return done('name not on roster');
+
+  const marker = `link_${uid.replace(/\D/g, '')}_${req.updateTime.replace(/\D/g, '')}`;
+  const claim = await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/notified?documentId=${marker}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { at: { timestampValue: new Date().toISOString() } } }),
+  });
+  if (claim.status === 409) return done('already sent');
+  if (!claim.ok) return done(`could not mark as sent: ${claim.status}`);
+
+  const who = String(val(req, 'tgName') || 'Someone').slice(0, 100);
+  const user = String(val(req, 'tgUsername') || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 40);
+  const text = `🔗 ${who}${user ? ` (@${user})` : ''} logged in and says they're ${val(person, 'name')}. Check it's them and approve under Members.`;
+  const sent = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: env.EXCO_CHAT_ID, text, disable_web_page_preview: true, reply_markup: { inline_keyboard: [[{ text: 'Open New logins', url: `${String(env.ALLOWED_ORIGIN || '').replace(/\/$/, '')}/coach.html#members` }]] } }),
+  });
+  console.log('link alert telegram', sent.status, sent.ok ? '' : await sent.text());
+  return done();
 }
 
 // Posting a tournament, friendly or social to the group. Same checks as trainings: a signed-in exco, and the event is published.
