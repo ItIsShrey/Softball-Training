@@ -7,7 +7,8 @@ export const telegram={bot:'demo_bot',authUrl:''};export const owner='tg:111';
 export const telegramEnabled=true,configured=true,auth={currentUser:{uid:UID}};
 const sg=ms=>new Date(ms+8*3600e3).toISOString().slice(0,10);
 const dayMs=864e5,now=Date.now();
-const nextDow=(w,skip=0)=>{for(let i=0;i<21;i++){const d=sg(now+i*dayMs);if(new Date(d+'T12:00:00Z').getUTCDay()===w){if(skip--<=0)return d}}};
+// Days from tomorrow on, so trainings are never already over whatever time the tests run.
+const nextDow=(w,skip=0)=>{for(let i=1;i<22;i++){const d=sg(now+i*dayMs);if(new Date(d+'T12:00:00Z').getUTCDay()===w){if(skip--<=0)return d}}};
 const wed=nextDow(3),fri=nextDow(5),wed2=nextDow(3,1),sat=nextDow(6);
 const names=['Aiden Koh','Bella Tan','Caleb Ong','Dana Lim','Ethan Goh','Fiona Chua','Gabriel Ng','Hannah Teo','Isaac Wong','Jasmine Lee','Kai Yeo','Lara Sim','Marcus Ho','Nadia Tay','Owen Chan','Priya Nair','Quinn Low','Rachel Foo','Sean Toh','Tara Seah'];
 const pos=[['P'],['C'],['IF'],['OF'],['IF','OF']];
