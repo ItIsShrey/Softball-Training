@@ -203,3 +203,63 @@ test('coach page loads recent months, and older ones when the calendar goes back
   assert.ok((await p.evaluate(() => window.__log.filter(x => x.startsWith('sessions')))).length >= 2, 'older months were asked for');
   await p.done();
 });
+
+test('changing the place of a posted training tells members what changed', async () => {
+  const c = await open('coach.html?as=coach');
+  const date = await c.evaluate(() => Object.values(window.__D).find(v => v && v.venue === 'MPSH' && v.published && v.date > new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)).date);
+  await c.evaluate(d => { location.hash = 'plan/' + d; }, date);
+  await c.waitForTimeout(400);
+  await c.selectOption('#f-venue', 'Kallang');
+  await tap(c, '[data-act="save"]');
+  const s = (await c.db())['sessions/' + date];
+  assert.equal(s.venue, 'Kallang');
+  assert.deepEqual(s.changedFrom, { venue: 'MPSH' });
+  await c.selectOption('#f-venue', 'MPSH');
+  await tap(c, '[data-act="save"]');
+  assert.equal((await c.db())['sessions/' + date].changedFrom, undefined, 'changing it back clears the note');
+  await c.done();
+
+  const m = await open('index.html?as=member');
+  await m.evaluate(d => import('./js/store.js').then(x => x.db.doc('sessions/' + d).update({ venue: 'Kallang', changedFrom: { venue: 'MPSH' } })), date);
+  await m.waitForTimeout(200);
+  const note = await m.textContent('.changed');
+  assert.match(note, /Now at Kallang field, not MPSH \(hall\)/);
+  await m.done();
+});
+
+test('venues open in Maps, and trainings and events go into the calendar', async () => {
+  const p = await open('index.html?as=member', { downloads: true });
+  const href = await p.getAttribute('a.maplink', 'href');
+  assert.match(href, /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=/);
+  for (const k of ['[data-act="ics"][data-k^="t"]', '[data-act="ics"][data-k="ee1"]']) {
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.click(k)]);
+    const ics = await readFile(await dl.path(), 'utf8');
+    assert.match(dl.suggestedFilename(), /^smu-softball-\d{4}-\d{2}-\d{2}\.ics$/);
+    assert.match(ics, /BEGIN:VEVENT[\s\S]*DTSTART:\d{8}T\d{6}Z[\s\S]*DTEND:\d{8}T\d{6}Z[\s\S]*SUMMARY:SMU Softball: /);
+  }
+  await p.done();
+});
+
+test('excos see who has not replied to a training and can copy their @usernames', async () => {
+  const p = await open('coach.html?as=coach');
+  const date = await p.evaluate(() => Object.values(window.__D).find(v => v && v.venue === 'MPSH' && v.published && (v.attendees || []).length).date);
+  await p.evaluate(d => { location.hash = 'plan/' + d; }, date);
+  await p.waitForTimeout(400);
+  const summary = await p.textContent('details:has([data-act="copyAt"]) summary');
+  assert.match(summary, /Who hasn't replied \(17\)/);
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await tap(p, 'details:has([data-act="copyAt"]) summary');
+  await tap(p, '[data-act="copyAt"]');
+  assert.match(await p.textContent('#toast'), /Copied 3 @mentions \(14 with no @username\)/);
+  await p.done();
+});
+
+test('the site can be added to the home screen', async () => {
+  const p = await open('index.html?as=member');
+  const href = await p.getAttribute('link[rel="manifest"]', 'href');
+  const res = await p.request.get(base + href);
+  const m = await res.json();
+  assert.equal(m.display, 'standalone');
+  for (const icon of m.icons) assert.equal((await p.request.get(base + icon.src)).status(), 200, icon.src);
+  await p.done();
+});
