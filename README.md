@@ -62,6 +62,12 @@ How it works for people:
 - **Members** tap "Log in with Telegram". If an exco recorded their @username they're in straight away; otherwise they pick their name once and an exco approves it.
 - **Excos** log in on the same page as members. Their code (`tg:<number>`) is on their profile. The owner pastes it under Members, then Excos, and they get a Coach view button.
 
+
+### Replying from the group post
+
+Posts from the bot have **✅ I'm coming** and **❌ Can't make it** buttons (for events, I'm going / Can't make it). A tap saves the reply straight away and updates the tally on the post; only the person who tapped sees the confirmation. It works for anyone who has logged in to the app once and linked their name. The bot applies the same checks as the app: replies close 3 hours after a training starts (or when an event ends), and changing from coming to can't needs a reason, so that, being late and leaving early go through the app button on the post. Last-minute changes still alert the exco chat.
+
+Posting something also points the bot's button taps at the Worker (Telegram's `setWebhook`), so there's nothing to set up. Because of that, the bot no longer answers `getUpdates`. To find a chat's ID, add the bot to the chat and send `/chatid`.
 ## Deploy on merge
 
 `.github/workflows/deploy.yml` puts the site live whenever something is merged into `main`. It needs one GitHub secret, `FIREBASE_SERVICE_ACCOUNT`: the whole service account JSON from step 3 of Telegram login (or a new key from the same page). Add it on GitHub under Settings → Secrets and variables → Actions → New repository secret, or from the repo folder:

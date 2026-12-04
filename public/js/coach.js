@@ -257,7 +257,7 @@ function eventFormHTML(){
       ${none?`<details><summary>See who hasn't replied</summary><div class="chips">${left.map(m=>`<span class="chip">${av(m,22)}${esc(m.name)}</span>`).join('')}</div>
         <div class="row"><button class="ghost" data-act="evCopyAt">Copy their @usernames</button></div></details>`:''}</div>`:''}
     ${f.id&&telegramEnabled?`<div class="row post-row"><button data-act="evPost"${live&&live.published&&!S.posting?'':' disabled'}>${S.posting?'Posting…':S.confirm==='evpost'?'Tap again to post it again':at?'Post to the group again':'Post to the Telegram group'}</button>
-      <span class="small muted">${!live||!live.published?'Tick "Members can see this event" and save first.':at?`Posted ${esc(new Date(at).toLocaleString('en-SG',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Singapore'}))}.`:'The bot posts the event with a button to reply.'}</span></div>`:''}
+      <span class="small muted">${!live||!live.published?'Tick "Members can see this event" and save first.':at?`Posted ${esc(new Date(at).toLocaleString('en-SG',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Singapore'}))}.`:'The bot posts the event with buttons to reply right in Telegram.'}</span></div>`:''}
     <div class="row"><button class="primary" data-act="evSave"${S.readOnly?' disabled':''}>${f.id?'Save changes':'Add event'}</button>${f.id?`<button class="ghost danger" data-act="evDel" style="margin-left:auto">${S.confirm==='ev'+f.id?'Tap again to delete':'Delete event'}</button>`:''}</div>
   </section>`;
 }
@@ -369,7 +369,7 @@ function postHTML(d){
   if(!telegramEnabled)return '';
   const live=S.sessions[d.date];const ready=live&&live.published&&!S.dirty;const at=live&&live.announcedAt;
   return `<div class="row post-row"><button data-act="announce"${ready&&!S.posting?'':' disabled'}>${S.posting?'Posting…':S.confirm==='announce'?'Tap again to post it again':at?'Post to the group again':'Post to the Telegram group'}</button>
-    <span class="small muted">${!live||!live.published?'Tick "Members can see this training" and save first.':S.dirty?'Save your changes first.':at?`Posted ${esc(new Date(at).toLocaleString('en-SG',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Singapore'}))}.`:'The bot posts the date, time and venue with a button to reply.'}</span></div>`;
+    <span class="small muted">${!live||!live.published?'Tick "Members can see this training" and save first.':S.dirty?'Save your changes first.':at?`Posted ${esc(new Date(at).toLocaleString('en-SG',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Singapore'}))}.`:'The bot posts the date, time and venue with buttons to reply right in Telegram.'}</span></div>`;
 }
 function isOwner(){return !!(S.user&&owner&&S.user.uid===owner)}
 function excosHTML(){
