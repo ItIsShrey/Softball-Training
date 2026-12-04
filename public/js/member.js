@@ -1,5 +1,5 @@
 // Member view (index.html).
-import { db, auth, configured, currentUser, logOut, telegramEnabled, signInTelegram, mountTelegramButton, telegramProfile, notifyExcos } from './store.js';
+import { db, auth, configured, currentUser, logOut, telegramEnabled, signInTelegram, mountTelegramButton, telegramProfile, notifyExcos, notifyLinkRequest } from './store.js';
 import { avatar, shrinkPhoto, safePhoto } from './ui.js';
 
 const VENUES={MPSH:'MPSH (hall)',Kallang:'Kallang field',Jurong:'Jurong field'};
@@ -206,7 +206,7 @@ const A={
   async logout(){await logOut();location.reload()},
   async request(){
     M.busy=true;M.err='';render();
-    try{const p=await telegramProfile();await db.doc('linkRequests/'+M.uid).set({memberId:M.pick,tgName:p.name.slice(0,100),tgUsername:p.username,at:new Date().toISOString()})}
+    try{const p=await telegramProfile();await db.doc('linkRequests/'+M.uid).set({memberId:M.pick,tgName:p.name.slice(0,100),tgUsername:p.username,at:new Date().toISOString()});notifyLinkRequest()}
     catch(e){M.err="Couldn't send that. Try again."}
     M.busy=false;render();
   },
@@ -257,7 +257,9 @@ async function afterAuth(u){
   if(!rosterStarted){rosterStarted=true;db.collection('roster').onSnapshot(s=>{M.roster=Object.fromEntries(s.docs.map(x=>[x.id,x.data().name]));if(M.status!=='loading')render()},()=>{M.status='error';render()})}
   try{M.admin=(await db.doc('admins/'+M.uid).get()).exists}catch(e){M.admin=false}
   if(M.admin&&NEXT==='coach'){location.replace('coach.html');return}
-  const c=await db.doc('claims/'+M.uid).get();
+  let c=await db.doc('claims/'+M.uid).get();
+  // A link to a name that has since been removed from the roster (e.g. after a new term) is cleared, so they can pick again.
+  if(c.exists&&c.data().memberId&&!(await db.doc('roster/'+c.data().memberId).get()).exists){try{await db.doc('claims/'+M.uid).delete()}catch(e){}c={exists:false,data:()=>({})}}
   if(c.exists&&c.data().memberId){M.me=c.data().memberId;M.status='home';startData()}else M.status=M.admin?'home':'login';
   if(!M.me){await autoLink();if(!M.me)watchLink()}
 }

@@ -2,7 +2,7 @@
 // db.collection(path).onSnapshot(...), db.doc(path).set(...), db.collection(path).doc() for a new id.
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signOut, signInWithCustomToken } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, setDoc, deleteDoc, updateDoc, getDoc, query, where, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot, setDoc, deleteDoc, updateDoc, getDoc, getDocs, query, where, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 import { firebaseConfig, telegram, owner } from './firebase-config.js';
 export { telegram, owner };
 export const telegramEnabled = !!(telegram && telegram.bot && telegram.authUrl);
@@ -44,6 +44,14 @@ export async function notifyExcos(date, memberId) {
   try {
     const idToken = await auth.currentUser.getIdToken();
     await fetch(telegram.authUrl.replace(/\/auth\/telegram$/, '/notify'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken, date, memberId }) });
+  } catch (e) {}
+}
+// Tells the excos' chat that this login asked to be linked to a name. Best effort.
+export async function notifyLinkRequest() {
+  if (!telegram.authUrl) return;
+  try {
+    const idToken = await auth.currentUser.getIdToken();
+    await fetch(telegram.authUrl.replace(/\/auth\/telegram$/, '/link-request'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken }) });
   } catch (e) {}
 }
 // Asks the bot to post a published training to the club's Telegram group. Only excos can.
@@ -94,6 +102,7 @@ function col(path, filters = []) {
     path,
     doc: id => ref(path + '/' + (id || doc(collection(fs, path)).id)),
     where: (field, op, value) => col(path, [...filters, [field, op, value]]),
+    get: () => getDocs(q()).then(wrapQuery),
     onSnapshot: (next, err) => onSnapshot(q(), s => next(wrapQuery(s)), err),
   };
 }

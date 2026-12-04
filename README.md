@@ -96,6 +96,12 @@ npm test
 
 The tests use a fake project, so they never touch the real database or its daily limits.
 
+
+## Page tests
+
+`tests/pages` opens the member and coach pages in a headless browser with made-up data (`fake-store.js` stands in for Firebase) and clicks through replying, events, planning, removing members, backups and a new term. They run on every PR as part of the `code` check. To run them yourself: `cd tests/pages`, `npm ci`, `npx playwright install chromium`, `npm test`.
+
+If you add something to `public/js/store.js` that the pages use, add a matching stand-in to `fake-store.js`.
 ## Running a training
 
 1. In `/coach`, pick the date. Tick **Members can see this training and reply** and press **Save plan**. The training now shows on the member page.
@@ -106,12 +112,21 @@ The tests use a fake project, so they never touch the real database or its daily
 
 On the Plan tab, pick a day and tap **+ Add a tournament, friendly or social**. Give it a title, time, place, and optionally a cost and details. Tick **Members can see this event and reply** to post it. Members see it in their list with the trainings and tap I'm going or Can't make it; replies close when the event ends. Open the event again to see who's going and who hasn't replied (with a button to copy their @usernames), or to post it to the Telegram group. Deleting an event deletes its replies too.
 
+## Backups and a new term
+
+On the Members tab, **Club data** has **Download backup**, which saves every member, drill, plan, event and reply to one file. The free plan keeps no backups, so download one now and then. **Load a backup** puts the records from a file back; it replaces records with the same name and deletes nothing.
+
+At the start of a semester, open **New term**, tick everyone who has left and tap **Back up and remove**. A backup downloads first, then they're removed together with their Telegram link, @username and photo, so they can no longer log in. Their past replies stay. Then add the new members or import the roster.
+
+When someone logs in and picks their name, the bot tells the exco chat so they can approve it under New logins.
+
 ## Security
 
 `firestore.rules` controls access:
 - Only Telegram logins get anything. With `GROUP_CHAT_ID` set, only club group members can log in.
 - A new login can read the list of names, to find their own. Trainings and replies need a login linked to a name.
 - Levels, genders and drills are visible to excos only. Only the owner adds or removes excos.
+- A login only counts as linked while its member is still on the roster, so removing a member cuts off their access even if an old link is left behind.
 - Members can only reply for themselves. Coming late, leaving early, or changing a yes to a no needs a reason. Reasons and times are stored apart from the reply (`rsvpNotes`), so only that member and the excos can read them.
 - Replies close 3 hours after a training starts.
 - The site sends a Content-Security-Policy and other security headers (`firebase.json`). If you add a new outside service (a script, font or API), add its address there too or the browser will block it.
