@@ -823,7 +823,9 @@ function watchPlans(){
   stopPlans=()=>{a();b()};
 }
 // Called when the calendar or a plan moves to an earlier month than what's loaded.
-function needMonth(ym){const from=String(ym).slice(0,7)+'-01';if(S.loadFrom&&/^\d{4}-\d{2}-01$/.test(from)&&from<S.loadFrom){S.loadFrom=from;watchPlans()}}
+// Loads six months at a time, so stepping back month by month doesn't re-query every time.
+function needMonth(ym){const m=String(ym).slice(0,7);if(!S.loadFrom||!/^\d{4}-\d{2}$/.test(m)||m+'-01'>=S.loadFrom)return;
+  const [y,mo]=m.split('-').map(Number),d=new Date(Date.UTC(y,mo-6,1));S.loadFrom=d.toISOString().slice(0,10);watchPlans()}
 function start(){
   S.status='loading';render();S.db=db;
   // Replies and reasons from the last 90 days only, so opening the planner doesn't download every reply ever made.

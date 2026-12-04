@@ -1,4 +1,5 @@
-# Checks the pages and the Worker for syntax errors on every pull request, so broken code can't be merged and deployed.
+# On every pull request: checks the pages and the Worker for syntax errors, then opens both pages in a browser
+# with made-up data and clicks through them (tests/pages), so broken code or a broken screen can't be merged.
 name: Code check
 on:
   pull_request:
@@ -13,3 +14,9 @@ jobs:
         with:
           node-version: 22
       - run: node .github/scripts/check-code.mjs
+      - run: npm ci
+        working-directory: tests/pages
+      - run: npx playwright install --with-deps chromium
+        working-directory: tests/pages
+      - run: npm test
+        working-directory: tests/pages
