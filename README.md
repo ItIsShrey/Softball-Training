@@ -82,7 +82,12 @@ Until the secret is added, the deploy is skipped with a warning instead of faili
 
 Every pull request also runs two checks: **Code check** (syntax errors in the pages and the Worker) and **Rules tests** (below). To stop anything merging until both pass: Settings → Branches → Add rule for `main` → tick **Require status checks to pass before merging** → pick `code` and `rules`.
 
-Security rules are not deployed automatically. After a change to `firestore.rules` is merged, run `firebase deploy --only firestore:rules`.
+`.github/workflows/deploy-backend.yml` does the same for the rest: when a change to `firestore.rules` is merged it deploys the rules, and when a change under `worker/` is merged it deploys the Worker. You can also run it by hand from the Actions tab (Deploy rules and Worker → Run workflow), which deploys both. Each part is skipped with a warning until it has what it needs:
+
+- **Rules** use the same `FIREBASE_SERVICE_ACCOUNT` secret, but that account needs two more roles. In Google Cloud → IAM (project softball-training-a2e32), edit the `github-action-…` service account and add **Firebase Rules Admin** and **Service Usage Consumer**.
+- **Worker** needs two more secrets. `CLOUDFLARE_API_TOKEN`: Cloudflare → My Profile → API Tokens → Create Token → the **Edit Cloudflare Workers** template. `CLOUDFLARE_ACCOUNT_ID`: on the Workers & Pages overview page. The Worker's own secrets (bot token, Firebase key) stay in Cloudflare and aren't touched by a deploy.
+
+Until then, deploy by hand: `firebase deploy --only firestore:rules` for rules, and `npx wrangler deploy` in `worker/` for the Worker.
 
 ## Handing over the club
 
@@ -119,6 +124,10 @@ If you add something to `public/js/store.js` that the pages use, add a matching 
 ## Weekly trainings
 
 On the coach calendar, **Weekly trainings → Fill in the next weeks** adds trainings for your usual days (Wed at MPSH and Fri at Kallang to start with; change the days, venues and times as needed) for the next 1 to 12 weeks. Each gets the usual plan for its venue, and days that already have a plan are left alone. The days you pick are remembered on that phone or computer. Post each training to the group from its plan when you're ready.
+
+## Who came and attendance
+
+After a training, open it from the calendar (**Mark who came**) and tick who turned up; it saves as you go. **Everyone who said yes came** ticks everyone who replied yes, then untick anyone who didn't show. Members → **Attendance** shows each member's attendance over the last 4 weeks or 3 months, counting only trainings where someone marked who came, plus no-shows (said yes, didn't come), late or early, and how often they replied.
 
 ## Tournaments, friendlies and socials
 

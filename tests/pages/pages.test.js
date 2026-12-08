@@ -294,3 +294,30 @@ test('the site can be added to the home screen', async () => {
   for (const icon of m.icons) assert.equal((await p.request.get(base + icon.src)).status(), 200, icon.src);
   await p.done();
 });
+
+test('coach marks who came to a past training, and the attendance stats count it', async () => {
+  const p = await open('coach.html?as=coach');
+  const past = await p.evaluate(() => window.__pastDate);
+  await p.evaluate(d => { location.hash = 'plan/' + d; }, past);
+  await p.waitForTimeout(400);
+  assert.match(await p.textContent('.came-card'), /Not marked yet/);
+  await tap(p, '[data-act="cameYes"]');
+  let db = await p.db();
+  assert.deepEqual([...db['sessions/' + past].came].sort(), ['m1', 'm3']);
+  await tap(p, '[data-act="came"][data-id="m3"]');
+  await tap(p, '[data-act="cameAll"]');
+  await tap(p, '[data-act="came"][data-id="m2"]');
+  db = await p.db();
+  assert.deepEqual([...db['sessions/' + past].came].sort(), ['m1', 'm2']);
+  assert.match(await p.textContent('.came-card'), /1 said yes but didn't come/);
+  // Saving the plan keeps who came.
+  await tap(p, '[data-act="save"]');
+  assert.deepEqual([...(await p.db())['sessions/' + past].came].sort(), ['m1', 'm2']);
+
+  await p.evaluate(() => { location.hash = 'members'; });
+  await p.waitForTimeout(300);
+  const text = await p.textContent('.stat-table');
+  assert.match(text, /100% \(1\/1\)/, 'someone who came shows 100%');
+  assert.match(await p.textContent('body'), /Top attenders/);
+  await p.done();
+});

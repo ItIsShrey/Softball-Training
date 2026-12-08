@@ -1,0 +1,69 @@
+# Puts the Firestore rules and the Telegram Worker live when a change to them is merged into main,
+# so nobody has to run `firebase deploy --only firestore:rules` or `npx wrangler deploy` by hand.
+# Each part is skipped with a note until its secrets are added (README, "Deploy on merge").
+name: Deploy rules and Worker
+on:
+  push:
+    branches: [main]
+    paths: [firestore.rules, worker/**]
+  workflow_dispatch:
+concurrency: deploy-backend
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      rules: ${{ steps.f.outputs.rules }}
+      worker: ${{ steps.f.outputs.worker }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      # Run by hand (workflow_dispatch), both are deployed.
+      - id: f
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "rules=true" >> "$GITHUB_OUTPUT"; echo "worker=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" 2>/dev/null || git diff --name-only HEAD~1 HEAD)
+          echo "rules=$(echo "$changed" | grep -qx 'firestore.rules' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "worker=$(echo "$changed" | grep -q '^worker/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  rules:
+    needs: changes
+    if: needs.changes.outputs.rules == 'true'
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+    steps:
+      - if: env.HAS_KEY != 'true'
+        run: echo "::warning::Rules not deployed. Add the FIREBASE_SERVICE_ACCOUNT secret (README, Deploy on merge)."
+      - if: env.HAS_KEY == 'true'
+        uses: actions/checkout@v4
+      - if: env.HAS_KEY == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - if: env.HAS_KEY == 'true'
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$KEY" > "$RUNNER_TEMP/key.json"
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/key.json" npx --yes firebase-tools@13 deploy --only firestore:rules --project softball-training-a2e32 --non-interactive
+          rm -f "$RUNNER_TEMP/key.json"
+
+  worker:
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+    steps:
+      - if: env.HAS_KEY != 'true'
+        run: echo "::warning::Worker not deployed. Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets (README, Deploy on merge)."
+      - if: env.HAS_KEY == 'true'
+        uses: actions/checkout@v4
+      # The Worker's own secrets (bot token, Firebase key) stay in Cloudflare; a deploy doesn't touch them.
+      - if: env.HAS_KEY == 'true'
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
