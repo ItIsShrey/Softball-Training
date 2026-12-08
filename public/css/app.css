@@ -314,3 +314,10 @@ details[open] summary{margin-bottom:8px}
 button.primary.danger{background:var(--bad);border-color:var(--bad);color:var(--surface)}
 button.primary.danger:hover{background:var(--bad);filter:brightness(1.08)}
 .term-list .av{flex:none}
+.maplink{color:inherit;text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:3px;display:inline-flex;align-items:center;gap:4px}
+.maplink:hover{text-decoration-color:currentColor}
+.changed{display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:1.45;background:var(--warn-bg,var(--tint));border-radius:10px;padding:8px 10px}
+.changed .pill{flex:none}
+.card-foot{display:flex;justify-content:flex-end;margin-top:-4px}
+.card-foot button{font-size:13px;padding:4px 10px;display:inline-flex;align-items:center;gap:6px}
+.card-foot svg{width:15px;height:15px}

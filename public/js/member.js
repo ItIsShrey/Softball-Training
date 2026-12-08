@@ -3,6 +3,9 @@ import { db, auth, configured, currentUser, logOut, telegramEnabled, signInTeleg
 import { avatar, shrinkPhoto, safePhoto } from './ui.js';
 
 const VENUES={MPSH:'MPSH (hall)',Kallang:'Kallang field',Jurong:'Jurong field'};
+// What "Open in Maps" searches for each training venue. Change these if the pin lands in the wrong place.
+const MAPQ={MPSH:'SMU Multi-Purpose Hall, Singapore',Kallang:'Kallang Field, Singapore',Jurong:'Jurong West Stadium, Singapore'};
+const mapUrl=q=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);
 const TEAM=['A','B','C'];
 const POSNAME={P:'Pitcher',C:'Catcher','1B':'First base','2B':'Second base',SS:'Shortstop','3B':'Third base',LF:'Left field',CF:'Centre field',RF:'Right field',R:'Rover'};
 const $=s=>document.querySelector(s);
@@ -76,8 +79,22 @@ function loginHTML(){
 
 const meAv=size=>avatar(M.roster[M.me]||'?',M.photos[M.me],size,M.me||'');
 const ICON={pin:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-5.6 7-11.5a7 7 0 1 0-14 0C5 15.4 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+  cal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
   clock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   cost:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg>'};
+// "Add to Home Screen": Android and desktop Chrome offer a prompt we can show on a button; iPhones need the Share menu.
+let installPrompt=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;render()});
+addEventListener('appinstalled',()=>{installPrompt=null;toast('Added to your home screen');render()});
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+function installHTML(){
+  if(standalone())return '';
+  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent);
+  if(!installPrompt&&!ios)return '';
+  return `<div style="display:grid;gap:6px"><span class="eyebrow">Get the app</span>
+    ${installPrompt?`<div class="row"><button data-act="install">Add to home screen</button><span class="small muted">Opens like an app, no app store needed.</span></div>`
+      :`<span class="small muted">In Safari, tap the Share button, then <b>Add to Home Screen</b>. It opens like an app.</span>`}</div>`;
+}
 function profileHTML(){
   const photo=M.me&&safePhoto(M.photos[M.me]);
   return `<section class="card"><h2>Your profile</h2>
@@ -86,6 +103,7 @@ function profileHTML(){
       ${M.photoErr?`<div class="banner bad">${esc(M.photoErr)}</div>`:''}`:''}
     <div style="display:grid;gap:6px"><span class="eyebrow">Your code</span><div class="codebox"><code>${esc(M.uid||'')}</code><button data-act="copyCode">Copy</button></div>
     <span class="small muted">${M.admin?"You're an exco, so you can open the coach view.":"Excos: send this code to the club owner so they can give you access to the planner."}</span></div>
+    ${installHTML()}
     <div class="row">${M.me?'<button class="ghost" data-act="switch">Not you? Unlink this name</button>':'<button class="ghost" data-act="logout">Log out</button>'}</div></section>`;
 }
 function myRsvp(date){const r=(M.rsvps[date]||{})[M.me];return r?{...r,...(M.notes[date]||{})}:null}
@@ -123,8 +141,9 @@ function trainingHTML(x){
   return `<section class="card">
     <div class="tr"><div class="dtile" aria-hidden="true"><span class="dw">${esc(dpart(x.date,'weekday'))}</span><span class="dn">${esc(dpart(x.date,'day'))}</span><span class="dm">${esc(dpart(x.date,'month'))}</span></div>
       <div style="min-width:0"><div class="tr-title">${esc(whenLabel(x.date))}</div>
-      <div class="tr-meta"><span>${ICON.pin}${esc(VENUES[x.venue]||x.venue)}</span><span>${ICON.clock}${fmt(start)}–${fmt(end)}pm</span></div></div>
+      <div class="tr-meta"><a class="maplink" href="${esc(mapUrl(MAPQ[x.venue]||((VENUES[x.venue]||x.venue)+', Singapore')))}" target="_blank" rel="noopener">${ICON.pin}${esc(VENUES[x.venue]||x.venue)}</a><span>${ICON.clock}${fmt(start)}–${fmt(end)}pm</span></div></div>
       ${st?`<span class="pill ${st==='no'?'bad':st==='yes'?'good':'warn'}">${esc(STATUS[st])}</span>`:'<span class="pill">No reply yet</span>'}</div>
+    ${changedHTML(x,v=>VENUES[v]||v)}
     ${shut?`<div class="mynote">Replies are closed for this training.${st?` You said: <b>${esc(STATUS[st])}</b>.`:''}</div>`:`<div class="rsvp" role="group" aria-label="Are you coming?">
       <button class="y" data-act="rsvp" data-date="${x.date}" data-s="yes" aria-pressed="${going}">${going?'✓ ':''}I'm coming</button>
       <button class="n" data-act="rsvp" data-date="${x.date}" data-s="no" aria-pressed="${st==='no'}">${st==='no'?'✕ ':''}Can't make it</button>
@@ -135,6 +154,7 @@ function trainingHTML(x){
       <div class="going-list">${yesSorted.map(id=>`<span class="chip">${avatar(M.roster[id],M.photos[id],24,id)}${esc(firstName(M.roster[id]))}${rv[id].status==='late'?' <span class="muted">· late</span>':rv[id].status==='early'?' <span class="muted">· leaves early</span>':''}</span>`).join('')||'<span class="muted small">Nobody yet</span>'}</div></details>
     ${teamBox}
     ${rows?`<details><summary>Training plan</summary><div>${rows}</div></details>`:''}
+    ${shut?'':`<div class="card-foot"><button class="ghost small" data-act="ics" data-k="t${esc(x.date)}">${ICON.cal}Add to calendar</button></div>`}
   </section>`;
 }
 
@@ -152,6 +172,31 @@ function startsAt(date){const x=M.sessions.find(s=>s.date===date);return Date.pa
 // Replies close 3 hours after the start (the database enforces this too).
 const closed=date=>Date.now()>startsAt(date)+3*3600e3;
 
+// Shown when an exco changes the date, time or place after posting, so nobody turns up at the old one.
+function changedHTML(x,place){
+  const c=x.changedFrom;if(!c||typeof c!=='object')return '';
+  const out=[];
+  if('date' in c&&c.date!==x.date)out.push(`Moved to <b>${esc(pretty(x.date))}</b> (was ${esc(pretty(c.date))})`);
+  if(('start' in c&&c.start!==x.start)||('end' in c&&c.end!==x.end))out.push(`New time <b>${span(x.start,x.end)}</b> (was ${span(c.start||x.start,c.end||x.end)})`);
+  if('venue' in c&&c.venue!==x.venue)out.push(`Now at <b>${esc(place(x.venue)||'a new place')}</b>${c.venue?`, not ${esc(place(c.venue))}`:''}`);
+  return out.length?`<div class="changed" role="status"><span class="pill warn">Changed</span><span>${out.join('<br>')}</span></div>`:'';
+}
+// A calendar file for a training or event, which phones open in their calendar app. Times are Singapore time.
+function icsFile(k){
+  const t=k[0]==='t'?M.sessions.find(x=>x.date===k.slice(1)):M.events.find(x=>x.id===k.slice(1));if(!t)return null;
+  const ev=k[0]==='e',start=t.start||'15:30',end=t.end||'18:00';
+  const at=(d,hm)=>new Date(Date.parse(d+'T'+hm+':00+08:00')).toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
+  const endMs=Date.parse(t.date+'T'+end+':00+08:00')+(end<=start?864e5:0);
+  const line=v=>String(v||'').replace(/[\\;,]/g,m=>'\\'+m).replace(/\r?\n/g,'\\n');
+  const title=ev?(t.title||EVLABEL[t.type]||'Event'):'Softball training';
+  const where=ev?(t.venue||''):(VENUES[t.venue]||t.venue||'');
+  const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//SMU Softball//EN','BEGIN:VEVENT',
+    `UID:${ev?'event-'+t.id:'training-'+t.date}@smu-softball`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'')}`,
+    `DTSTART:${at(t.date,start)}`,`DTEND:${new Date(endMs).toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'')}`,
+    `SUMMARY:${line('SMU Softball: '+title)}`,where?`LOCATION:${line(where)}`:'',`URL:${location.origin}/`,
+    'END:VEVENT','END:VCALENDAR'].filter(Boolean).join('\r\n');
+  return {name:`smu-softball-${t.date}.ics`,ics};
+}
 // Tournaments, friendlies and socials. Replies stay open until the event ends (the database enforces this too).
 const EVLABEL={tournament:'Tournament',friendly:'Friendly',social:'Social'};
 const evEnds=e=>Date.parse(e.date+'T'+(e.end||'23:59')+':00+08:00')+(e.end&&e.start&&e.end<=e.start?864e5:0);
@@ -164,14 +209,16 @@ function eventHTML(e){
   return `<section class="card ev-card ev-${esc(e.type)}">
     <div class="tr"><div class="dtile" aria-hidden="true"><span class="dw">${esc(dpart(e.date,'weekday'))}</span><span class="dn">${esc(dpart(e.date,'day'))}</span><span class="dm">${esc(dpart(e.date,'month'))}</span></div>
       <div style="min-width:0"><span class="ev-tag ev-${esc(e.type)}">${esc(label)}</span><div class="tr-title" style="margin-top:4px">${esc(e.title||label)}</div>
-      <div class="tr-meta"><span>${ICON.clock}${esc(whenLabel(e.date))}, ${span(e.start,e.end)}</span>${e.venue?`<span>${ICON.pin}${esc(e.venue)}</span>`:''}${e.cost?`<span>${ICON.cost}${esc(e.cost)}</span>`:''}</div></div>
+      <div class="tr-meta"><span>${ICON.clock}${esc(whenLabel(e.date))}, ${span(e.start,e.end)}</span>${e.venue?`<a class="maplink" href="${esc(mapUrl(e.venue+', Singapore'))}" target="_blank" rel="noopener">${ICON.pin}${esc(e.venue)}</a>`:''}${e.cost?`<span>${ICON.cost}${esc(e.cost)}</span>`:''}</div></div>
       ${mine===true?'<span class="pill good">Going</span>':mine===false?`<span class="pill bad">Can't go</span>`:'<span class="pill">No reply yet</span>'}</div>
+    ${changedHTML(e,v=>v)}
     ${notes?`<div class="ev-notes">${notes}</div>`:''}
     ${shut?`<div class="mynote">Replies are closed for this event.</div>`:`<div class="rsvp" role="group" aria-label="Are you going?">
       <button class="y" data-act="evReply" data-id="${esc(e.id)}" data-g="1" aria-pressed="${mine===true}"${M.busy?' disabled':''}>${mine===true?'✓ ':''}I'm going</button>
       <button class="n" data-act="evReply" data-id="${esc(e.id)}" data-g="0" aria-pressed="${mine===false}"${M.busy?' disabled':''}>${mine===false?'✕ ':''}Can't make it</button></div>`}
     <details${M.open['ev'+e.id]?' open':''} data-open="ev${esc(e.id)}"><summary><span class="going"><span class="av-stack">${yes.slice(0,5).map(id=>avatar(M.roster[id],M.photos[id],28,id)).join('')}${yes.length>5?`<span class="av-more">+${yes.length-5}</span>`:''}</span><span>${yes.length} going · ${no} can't</span></span></summary>
       <div class="going-list">${yes.map(id=>`<span class="chip">${avatar(M.roster[id],M.photos[id],24,id)}${esc(firstName(M.roster[id]))}</span>`).join('')||'<span class="muted small">Nobody yet</span>'}</div></details>
+    ${shut?'':`<div class="card-foot"><button class="ghost small" data-act="ics" data-k="e${esc(e.id)}">${ICON.cal}Add to calendar</button></div>`}
   </section>`;
 }
 async function saveEventReply(id,going){
@@ -222,6 +269,9 @@ const A={
   },
   rsCancel(){M.form=null;M.err=''},
   evReply({id,g}){return saveEventReply(id,g==='1')},
+  ics({k}){const f=icsFile(k);if(!f)return;const url=URL.createObjectURL(new Blob([f.ics],{type:'text/calendar'}));
+    const a=document.createElement('a');a.href=url;a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000)},
+  async install(){const p=installPrompt;if(!p)return;installPrompt=null;try{await p.prompt()}catch(e){}render()},
   async photoRemove(){M.photoErr='';try{await db.doc('photos/'+M.me).set({src:'',by:M.uid,at:new Date().toISOString()});M.photos[M.me]='';toast('Photo removed')}catch(e){M.photoErr="Couldn't remove it. Try again."}render()},
   rsSave(){const f=M.form;if(!f)return;const reason=String(f.reason||'').trim();
     if(!reason){M.err=f.status==='no'?'Let the excos know why you can no longer make it.':'Add a reason so the excos can plan around it.';return}

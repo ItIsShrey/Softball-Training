@@ -363,6 +363,16 @@ async function restoreBackup(data){
     ops.push(['set',c+'/'+id,d])}
   for(let i=0;i<ops.length;i+=400)await S.db.batch(ops.slice(i,i+400));
 }
+// Once members can see a training or event, edits to when or where are remembered with the old values,
+// so the member page can say "Changed: now at Kallang (was MPSH)". Changing it back clears the note.
+function changedOf(live,next,keys){
+  if(!live||!live.published)return live&&live.changedFrom?{changedFrom:live.changedFrom,changedAt:live.changedAt||''}:{};
+  const from={...(live.changedFrom||{})};let now=false;
+  for(const k of keys)if((live[k]??'')!==(next[k]??'')){if(!(k in from))from[k]=live[k]??'';now=true}
+  for(const k of Object.keys(from))if((from[k]??'')===(next[k]??''))delete from[k];
+  return Object.keys(from).length?{changedFrom:from,changedAt:now?new Date().toISOString():(live.changedAt||new Date().toISOString())}:{};
+}
+function markChanged(d,live,keys){delete d.changedFrom;delete d.changedAt;Object.assign(d,changedOf(live,d,keys))}
 function adminName(a){if(a.name)return a.name;const mid=Object.keys(S.links).find(k=>S.links[k]===a.id);const m=mid&&S.members.find(m=>m.id===mid);return m?m.name:''}
 // Posting a training to the club's Telegram group. The Worker checks you're an exco and that it's published.
 function postHTML(d){
@@ -401,6 +411,9 @@ function rsvpSummary(d,list){
   const notes=list.map(m=>({m,r:reply(d.date,m.id)})).filter(x=>x.r&&(x.r.status!=='yes'&&(x.r.reason||x.r.time||x.r.status!=='no')));
   const late=notes.filter(x=>x.r.status==='late').length,early=notes.filter(x=>x.r.status==='early').length;
   return `<div class="row small"><span class="pill good">${yes.length} coming</span>${late?`<span class="pill warn">${late} late</span>`:''}${early?`<span class="pill warn">${early} leaving early</span>`:''}<span class="pill bad">${no.length} can't</span><span class="muted">${list.length-yes.length-no.length} no reply</span>${missing?`<button data-act="rsvpYes">Tick the ${missing} who are coming</button>`:''}</div>
+    ${d.published&&list.length-yes.length-no.length?(()=>{const left=list.filter(m=>!(m.id in rv)).sort((a,b)=>a.name.localeCompare(b.name));
+      return `<details><summary class="small">Who hasn't replied (${left.length})</summary><div class="chips">${left.map(m=>`<span class="chip">${av(m,22)}${esc(m.name)}</span>`).join('')}</div>
+        <div class="row"><button class="ghost" data-act="copyAt" data-ids="${esc(left.map(m=>m.id).join(','))}">Copy their @usernames</button></div></details>`})():''}
     ${notes.length?`<details><summary class="small">Late, leaving early and reasons (${notes.length})</summary><div class="list notes">${notes.sort((a,b)=>a.m.name.localeCompare(b.m.name)).map(({m,r})=>`<div class="li"><div><div class="nm">${esc(m.name)} <span class="pill ${r.status==='no'?'bad':'warn'}" style="padding:0 6px;font-size:11px">${esc(STATUS[r.status])}</span>${r.prev&&r.prev!==r.status?` <span class="small muted">was ${esc(STATUS[r.prev].toLowerCase())}</span>`:''}</div>${replyNote(r)?`<div class="small muted">${esc(replyNote(r))}</div>`:''}</div></div>`).join('')}</div></details>`:''}`;
 }
 // Replies changed in the 6 hours before a training starts, for trainings in the next 2 days.
@@ -545,6 +558,10 @@ function lineupLines(d){const out=[];if(!hasGame(d)||!d.lineups)return out;
   for(let t=0;t<d.numTeams;t++){const lu=d.lineups[String(t)];if(!lu||!onField(lu).length)continue;
     out.push('',`Team ${TEAM[t]} lineup`);battingOrder(lu).forEach((id,i)=>{const k=Object.keys(lu.slots).find(x=>lu.slots[x]===id);out.push(`${i+1}. ${mem(id).name} (${k})`)})}
   return out}
+// Copies "@ann @ben ..." for chasing replies in the group chat.
+function copyMentions(left){const at=left.filter(m=>m.tg).map(m=>'@'+m.tg);
+  if(!at.length)return toast('None of them have a Telegram @username saved.');
+  copyText(at.join(' '),`Copied ${at.length} @mention${at.length>1?'s':''}${left.length>at.length?` (${left.length-at.length} with no @username)`:''}`)}
 function copyText(txt,msg){const done=()=>toast(msg);
   const fallback=()=>{const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();ok?done():toast("Couldn't copy here. Try from a browser.")};
   try{navigator.clipboard.writeText(txt).then(done,fallback)}catch(e){fallback()}}
@@ -660,16 +677,15 @@ const A={
     const ref=f.id?S.db.doc('events/'+f.id):S.db.collection('events').doc();
     // endsAt lets the database close replies once the event is over (times are Singapore time).
     const d={type:f.type,title:String(f.title||'').trim().slice(0,80),date:f.date,start:f.start,end:f.end,venue:String(f.venue||'').trim().slice(0,80),cost:String(f.cost||'').trim().slice(0,40),notes:String(f.notes||'').trim().slice(0,1000),
-      published:!!f.published,...(f.id&&S.events[f.id]&&S.events[f.id].announcedAt?{announcedAt:S.events[f.id].announcedAt}:{}),endsAt:new Date(Date.parse(f.date+'T'+f.end+':00+08:00')+(f.end<=f.start?864e5:0)),updatedAt:new Date().toISOString(),updatedBy:S.user.uid};
+      published:!!f.published,...(f.id&&S.events[f.id]&&S.events[f.id].announcedAt?{announcedAt:S.events[f.id].announcedAt}:{}),...changedOf(f.id&&S.events[f.id],{date:f.date,start:f.start,end:f.end,venue:String(f.venue||'').trim().slice(0,80)},['date','start','end','venue']),endsAt:new Date(Date.parse(f.date+'T'+f.end+':00+08:00')+(f.end<=f.start?864e5:0)),updatedAt:new Date().toISOString(),updatedBy:S.user.uid};
     if(await write(()=>ref.set(d),f.id?'Event saved':'Event added')){S.ev=null;S.calSel=f.date;S.calMonth=f.date.slice(0,7)}render()},
   // Deletes the event and everyone's replies to it together.
   async evDel(){const f=S.ev;if(!f||!f.id||!armConfirm('ev'+f.id))return;
     const ops=[['delete','events/'+f.id],...Object.keys(S.evReplies[f.id]||{}).map(mid=>['delete','eventReplies/'+f.id+'_'+mid])];
     if(await write(()=>S.db.batch(ops),'Event deleted'))S.ev=null;render()},
   evCopyAt(){const f=S.ev;if(!f||!f.id)return;const rv=S.evReplies[f.id]||{};
-    const left=S.members.filter(m=>m.active!==false&&!(m.id in rv));const at=left.filter(m=>m.tg).map(m=>'@'+m.tg);
-    if(!at.length)return toast('None of them have a Telegram @username saved.');
-    copyText(at.join(' '),`Copied ${at.length} @mention${at.length>1?'s':''}${left.length>at.length?` (${left.length-at.length} with no @username)`:''}`)},
+    copyMentions(S.members.filter(m=>m.active!==false&&!(m.id in rv)))},
+  copyAt({ids}){const set=new Set(String(ids||'').split(','));copyMentions(S.members.filter(m=>set.has(m.id)))},
   async evPost(){const f=S.ev;const live=f&&f.id&&S.events[f.id];if(!live||!live.published||S.posting)return;
     if(live.announcedAt&&!armConfirm('evpost'))return;
     S.posting=true;render();
@@ -704,7 +720,7 @@ const A={
   async exDel({id}){if(!armConfirm('ex'+id))return;await write(()=>S.db.doc('admins/'+id).delete(),'Exco removed');render()},
   async save(){const d=clone(S.draft);d.updatedAt=new Date().toISOString();
     // Keep the bot's "posted" time even if this page was opened before the training was posted.
-    const live=S.sessions[d.date];if(live&&live.announcedAt)d.announcedAt=live.announcedAt;if(await write(()=>S.db.doc('sessions/'+d.date).set(d),'Plan saved')){S.dirty=false;S.blocksEdited=true;render()}},
+    const live=S.sessions[d.date];if(live&&live.announcedAt)d.announcedAt=live.announcedAt;markChanged(d,live,['start','end','venue']);if(await write(()=>S.db.doc('sessions/'+d.date).set(d),'Plan saved')){S.dirty=false;S.blocksEdited=true;render()}},
   async delsess(){if(!armConfirm('delsess'))return;const date=S.draft.date;if(await write(()=>S.db.doc('sessions/'+date).delete(),'Plan deleted')){S.dirty=true;render()}},
   copy(){const txt=planText();const done=()=>toast('Plan copied. Paste it into the group chat.');
     const fallback=()=>{S.paste=S.paste;const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();ok?done():toast("Couldn't copy here. Try from a browser.")};
