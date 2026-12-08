@@ -204,6 +204,37 @@ test('coach page loads recent months, and older ones when the calendar goes back
   await p.done();
 });
 
+test('coach fills in the next weeks of trainings from the usual days, leaving planned days alone', async () => {
+  const p = await open('coach.html?as=coach');
+  await p.evaluate(() => localStorage.removeItem('weekly'));
+  await tap(p, '[data-act="wkOpen"]');
+  await p.selectOption('[data-wk="weeks"]', '2');
+  await p.selectOption('[data-wk="5.venue"]', 'Jurong');
+  await p.fill('[data-wk="5.start"]', '16:00');
+  await p.dispatchEvent('[data-wk="5.start"]', 'change');
+  await p.waitForTimeout(100);
+  const before = await p.db();
+  const planned = Object.keys(before).filter(k => k.startsWith('sessions/')).map(k => k.slice(9));
+  const label = await p.textContent('[data-act="wkGo"]');
+  const n = Number(/Add (\d+)/.exec(label)[1]);
+  assert.ok(n >= 1 && n <= 4, 'about two Wednesdays and two Fridays');
+  await tap(p, '[data-act="wkGo"]');
+  await p.waitForTimeout(200);
+  const db = await p.db();
+  const added = Object.keys(db).filter(k => k.startsWith('sessions/') && !before[k]);
+  assert.equal(added.length, n);
+  for (const k of added) {
+    const s = db[k], wd = new Date(s.date + 'T12:00:00Z').getUTCDay();
+    assert.ok(wd === 3 || wd === 5);
+    assert.equal(s.published, true);
+    assert.ok(s.blocks.length > 0, 'gets the usual plan');
+    if (wd === 5) { assert.equal(s.venue, 'Jurong'); assert.equal(s.start, '16:00'); } else assert.equal(s.venue, 'MPSH');
+  }
+  for (const d of planned) assert.deepEqual(db['sessions/' + d], before['sessions/' + d], 'planned days untouched');
+  assert.ok(await p.evaluate(() => JSON.parse(localStorage.getItem('weekly')).days[5].venue === 'Jurong'), 'pattern remembered');
+  await p.done();
+});
+
 test('changing the place of a posted training tells members what changed', async () => {
   const c = await open('coach.html?as=coach');
   const date = await c.evaluate(() => Object.values(window.__D).find(v => v && v.venue === 'MPSH' && v.published && v.date > new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)).date);

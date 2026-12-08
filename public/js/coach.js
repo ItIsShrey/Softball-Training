@@ -290,7 +290,7 @@ function calHTML(){
   const upcoming=`<section class="card"><h2>Coming up</h2>${up.length?`<div class="saved">${up.map(v=>`<button data-act="calPick" data-date="${v.date}" aria-current="${v.date===sel}"><span>${v.type?`<span class="ev-tag ev-${esc(v.type)}">${esc(evLabel(v.type))}</span> `:''}${esc(pretty(v.date))} · ${esc(v.label)}</span><span class="muted small">${v.pub?'posted':'draft'}</span></button>`).join('')}</div>`:'<p class="muted small" style="margin:0">Nothing coming up. Pick a day on the calendar to plan a training or add an event.</p>'}</section>`;
   const unsaved=S.draft&&S.dirty?`<div class="banner">You have unsaved changes on ${esc(pretty(S.draft.date))}. <button class="ghost" data-act="openPlan" data-date="${S.draft.date}">Go back to it</button></div>`:'';
   const waiting=S.reqs.length?`<div class="banner">${S.reqs.length} ${S.reqs.length===1?'person is':'people are'} waiting to be linked to their name. <a href="#members">Review in Members</a></div>`:'';
-  return `${waiting}${unsaved}<div class="cols"><div class="stack">${grid}</div><div class="stack">${lastMinuteHTML()}${panel}${upcoming}</div></div>`;
+  return `${waiting}${unsaved}<div class="cols"><div class="stack">${grid}</div><div class="stack">${lastMinuteHTML()}${panel}${upcoming}${weeklyHTML()}</div></div>`;
 }
 function requestsHTML(){
   if(!S.reqs.length)return '';
@@ -618,6 +618,36 @@ async function write(fn,ok){
 }
 function markDirty(){S.dirty=true}
 let confirmT;
+// ---------- Weekly trainings: fill the next few weeks from a pattern ----------
+// The pattern is remembered on this device. Days that already have a plan are left alone.
+const WEEKDAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function defaultWeekly(){return {weeks:4,publish:true,days:{3:{on:true,venue:'MPSH',start:'15:30',end:'18:00'},5:{on:true,venue:'Kallang',start:'15:30',end:'18:00'}}}}
+function loadWeekly(){let w=null;try{w=JSON.parse(localStorage.getItem('weekly')||'null')}catch{}
+  const d=defaultWeekly();if(!w||typeof w!=='object')return d;
+  return {weeks:Math.min(12,Math.max(1,+w.weeks||4)),publish:w.publish!==false,days:Object.assign({},d.days,w.days||{})}}
+function weeklyDates(w){
+  const out=[],today=sgToday(),start=Date.parse(today+'T12:00:00Z');
+  for(let i=1;i<=w.weeks*7;i++){const date=new Date(start+i*864e5).toISOString().slice(0,10);const p=w.days[dow(date)];
+    if(p&&p.on&&p.venue&&p.start<p.end)out.push({date,p,taken:!!S.sessions[date]})}
+  return out;
+}
+function weeklyHTML(){
+  const w=S.weekly;
+  if(!w)return `<section class="card"><div class="card-h"><h2>Weekly trainings</h2></div><p class="small muted" style="margin:0">Set your usual days once and fill in the next few weeks in one go.</p><div class="row"><button data-act="wkOpen">Fill in the next weeks</button></div></section>`;
+  const list=weeklyDates(w),add=list.filter(x=>!x.taken);
+  const order=[1,2,3,4,5,6,0],on=order.filter(n=>w.days[n]&&w.days[n].on);
+  const chips=`<div class="wk-days" role="group" aria-label="Training days">${order.map(n=>`<label class="wk-day"><input type="checkbox" data-wk="${n}.on"${w.days[n]&&w.days[n].on?' checked':''}><span>${WEEKDAYS[n]}</span></label>`).join('')}</div>`;
+  const rows=on.map(n=>{const p=w.days[n];
+    return `<div class="wk-row"><b>${WEEKDAYS[n]}</b>
+      <select data-wk="${n}.venue" aria-label="${WEEKDAYS[n]} venue">${VENUES.map(v=>`<option value="${v.id}"${v.id===p.venue?' selected':''}>${esc(v.label)}</option>`).join('')}</select>
+      <span class="wk-t"><input type="time" data-wk="${n}.start" value="${esc(p.start)}" step="300" aria-label="${WEEKDAYS[n]} start"><span class="muted">to</span><input type="time" data-wk="${n}.end" value="${esc(p.end)}" step="300" aria-label="${WEEKDAYS[n]} end"></span></div>`}).join('');
+  return `<section class="card"><div class="card-h"><h2>Weekly trainings</h2><button class="ghost" data-act="wkClose">Close</button></div>
+    ${chips}<div class="wk">${rows}</div>
+    <label class="f">For the next<select data-wk="weeks">${[1,2,3,4,5,6,8,10,12].map(n=>`<option value="${n}"${n===w.weeks?' selected':''}>${n} week${n>1?'s':''}</option>`).join('')}</select></label>
+    <label class="check"><input type="checkbox" data-wk="publish"${w.publish?' checked':''}><span>Members can see them and reply</span></label>
+    <p class="small muted" style="margin:0">${add.length?`Adds ${add.length} training${add.length>1?'s':''}: ${add.map(x=>esc(pretty(x.date))).join(', ')}.`:'Nothing to add.'}${list.length>add.length?` ${list.length-add.length} day${list.length-add.length>1?'s':''} already planned ${list.length-add.length>1?'are':'is'} left as they are.`:''} Each gets the usual plan for its venue, which you can change later. Post each one to the group from its plan when you're ready.</p>
+    <div class="row"><button class="primary" data-act="wkGo"${add.length&&!S.busy?'':' disabled'}>${S.busy?'Adding…':`Add ${add.length} training${add.length===1?'':'s'}`}</button></div></section>`;
+}
 function armConfirm(key){if(S.confirm===key){S.confirm=null;return true}S.confirm=key;clearTimeout(confirmT);confirmT=setTimeout(()=>{S.confirm=null;render()},3500);render();return false}
 
 function norm(s){return String(s).toLowerCase().replace(/^[\s\d.)\-•*·]+/,'').replace(/[^\p{L}\p{N}\s'-]/gu,'').replace(/\s+/g,' ').trim()}
@@ -695,6 +725,16 @@ const A={
   calMove({n}){const [y,m]=S.calMonth.split('-').map(Number);const d=new Date(y,m-1+(+n),1);S.calMonth=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;needMonth(S.calMonth)},
   calToday(){const t=sgToday();S.calMonth=t.slice(0,7);S.calSel=t},
   openPlan({date}){location.hash='plan/'+date},
+  wkOpen(){S.weekly=loadWeekly()},
+  wkClose(){S.weekly=null},
+  async wkGo(){const w=S.weekly;if(!w||S.busy)return;const add=weeklyDates(w).filter(x=>!x.taken);if(!add.length)return;
+    try{localStorage.setItem('weekly',JSON.stringify(w))}catch{}
+    const at=new Date().toISOString();
+    const ops=add.map(({date,p})=>{const d=newDraft(date);d.venue=p.venue;d.start=p.start;d.end=p.end;d.numTeams=venueKind(p.venue)==='MPSH'?3:2;d.blocks=autoBlocks(d);
+      return ['set','sessions/'+date,{...d,published:!!w.publish,teamsVisible:false,updatedAt:at}]});
+    S.busy=true;render();
+    if(await write(()=>S.db.batch(ops),`Added ${add.length} training${add.length>1?'s':''}`))S.weekly=null;
+    S.busy=false;render()},
   backCal(){if(S.draft)S.calSel=S.draft.date;location.hash='plan'},
   copyCode({code}){copyText(code,'Code copied')},
   async tgPasteSave(){const lines=String(S.tgPaste||'').split('\n').map(l=>l.trim()).filter(Boolean);let ok=0;const miss=[];
@@ -778,6 +818,10 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   const el=e.target,d=S.draft;
   if('evpub' in el.dataset){if(S.ev)S.ev.published=el.checked;return}
+  if(el.dataset.wk&&S.weekly){const w=S.weekly,k=el.dataset.wk;
+    if(k==='weeks')w.weeks=+el.value;else if(k==='publish')w.publish=el.checked;
+    else{const [n,f]=k.split('.');const p=w.days[n]=Object.assign({on:false,venue:'MPSH',start:'15:30',end:'18:00'},w.days[n]);p[f]=f==='on'?el.checked:el.value}
+    render();return}
   if(el.dataset.fb){d[el.dataset.fb]=el.checked;if(el.dataset.fb==='published'&&!el.checked)d.teamsVisible=false;markDirty();render();return}
   if(el.id==='import-file'&&el.files[0]){importBackup(el.files[0]);return}
   if(el.dataset.term){if(S.term)S.term.leave[el.dataset.term]=el.checked;render();return}
