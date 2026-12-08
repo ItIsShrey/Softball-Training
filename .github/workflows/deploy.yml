@@ -1,5 +1,5 @@
 # Puts the site live when something is merged into main.
-# Firestore rules are not deployed here: deploy them yourself with `firebase deploy --only firestore:rules`.
+# Firestore rules and the Worker are deployed by deploy-backend.yml.
 # Needs the repository secret FIREBASE_SERVICE_ACCOUNT (README, "Deploy on merge").
 name: Deploy site
 on:

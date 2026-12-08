@@ -334,3 +334,12 @@ button.primary.danger:hover{background:var(--bad);filter:brightness(1.08)}
 .card-foot{display:flex;justify-content:flex-end;margin-top:-4px}
 .card-foot button{font-size:13px;padding:4px 10px;display:inline-flex;align-items:center;gap:6px}
 .card-foot svg{width:15px;height:15px}
+/* Attendance stats */
+.stat-table{display:grid;font-size:14px}
+.st-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1.6fr) 64px 64px 64px;gap:8px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}
+.st-head{border-top:0;font-size:12px;color:var(--muted);font-weight:600}
+.st-name{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-bar{display:inline-block;width:48px;height:6px;border-radius:3px;background:var(--sunk);vertical-align:middle;margin-right:6px;overflow:hidden}
+.st-bar i{display:block;height:100%;background:var(--accent)}
+.st-row>:nth-child(2){white-space:nowrap}
+@media (max-width:520px){.st-row{grid-template-columns:minmax(0,1fr) 76px 52px 52px;font-size:13px}.st-row>:nth-child(5),.st-row .muted{display:none}.st-bar{width:24px}}
