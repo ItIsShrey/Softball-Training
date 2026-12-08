@@ -114,6 +114,10 @@ If you add something to `public/js/store.js` that the pages use, add a matching 
 2. Replies show in Attendance: ✓ coming, L coming late, E leaving early, ✕ can't make it. **Late, leaving early and reasons** lists who and why, and a button ticks everyone who's coming.
 3. Build the plan and teams. When you're ready, tick **Show teams and game lineups to members** and save again.
 
+## Weekly trainings
+
+On the coach calendar, **Weekly trainings → Fill in the next weeks** adds trainings for your usual days (Wed at MPSH and Fri at Kallang to start with; change the days, venues and times as needed) for the next 1 to 12 weeks. Each gets the usual plan for its venue, and days that already have a plan are left alone. The days you pick are remembered on that phone or computer. Post each training to the group from its plan when you're ready.
+
 ## Tournaments, friendlies and socials
 
 On the Plan tab, pick a day and tap **+ Add a tournament, friendly or social**. Give it a title, time, place, and optionally a cost and details. Tick **Members can see this event and reply** to post it. Members see it in their list with the trainings and tap I'm going or Can't make it; replies close when the event ends. Open the event again to see who's going and who hasn't replied (with a button to copy their @usernames), or to post it to the Telegram group. Deleting an event deletes its replies too.
