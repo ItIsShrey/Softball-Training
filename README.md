@@ -122,6 +122,13 @@ On the coach calendar, **Weekly trainings → Fill in the next weeks** adds trai
 
 On the Plan tab, pick a day and tap **+ Add a tournament, friendly or social**. Give it a title, time, place, and optionally a cost and details. Tick **Members can see this event and reply** to post it. Members see it in their list with the trainings and tap I'm going or Can't make it; replies close when the event ends. Open the event again to see who's going and who hasn't replied (with a button to copy their @usernames), or to post it to the Telegram group. Deleting an event deletes its replies too.
 
+## On members' phones
+
+- **Add to home screen:** the site has an app icon, so members can add it to their home screen and open it like an app. Android shows an "Add to home screen" button under Profile; on iPhone it's Share, then Add to Home Screen.
+- **Changed:** if an exco changes the date, time or place of a posted training or event, members see a "Changed" note with the old and new details. Changing it back removes the note.
+- **Maps and calendar:** tapping a venue opens Google Maps, and "Add to calendar" saves the training or event to the phone's calendar. The map searches are set in `MAPQ` at the top of `public/js/member.js`.
+- **Who hasn't replied:** in a posted training's Attendance, excos can see who hasn't replied and copy their @usernames to chase them in the group.
+
 ## Backups and a new term
 
 On the Members tab, **Club data** has **Download backup**, which saves every member, drill, plan, event and reply to one file. The free plan keeps no backups, so download one now and then. **Load a backup** puts the records from a file back; it replaces records with the same name and deletes nothing.
