@@ -336,3 +336,21 @@ test('logging in through the Telegram app: the button opens the bot, and the pag
   assert.match(await p.textContent('body'), /Hi Bella/, 'logged in');
   await p.done();
 });
+
+test('a linked member sees a loader, never the "Link your name" screen, while the page works out who they are', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 }, timezoneId: 'Asia/Singapore' });
+  await ctx.addInitScript(() => {
+    window.__seen = [];
+    new MutationObserver(() => { const t = document.body && document.body.innerText; if (t) window.__seen.push(/Link your name/.test(t) ? 'link' : /Hi Bella/.test(t) ? 'home' : /Loading/.test(t) ? 'loader' : 'other'); })
+      .observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  const page = await ctx.newPage();
+  await page.route(url => !url.href.startsWith(base), r => r.abort());
+  await page.goto(base + 'index.html?as=member');
+  await page.waitForTimeout(800);
+  const seen = await page.evaluate(() => window.__seen);
+  assert.ok(seen.includes('loader'), 'a loader shows first');
+  assert.ok(!seen.includes('link'), 'the link screen never shows');
+  assert.equal(seen.at(-1), 'home');
+  await ctx.close();
+});
