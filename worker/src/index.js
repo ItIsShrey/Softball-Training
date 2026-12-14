@@ -461,6 +461,10 @@ async function replyTraining(env, token, { date, status, tgId, memberId, uid, pe
       : answer('Open a chat with the bot and press Start, then tap the button again.', true);
   }
   await saveTraining(env, token, { date, status, memberId, uid, person, cur, ...t, msg });
+  // A question the bot asked about this training and they never answered is dropped, so a later message in the
+  // private chat can't turn this reply back into a late or a can't.
+  const chat = await firestoreGet(env, token, `tgChats/${Number(tgId)}`, true);
+  if (chat && val(chat, 'date') === date) await fsDelete(env, token, `tgChats/${Number(tgId)}`);
   await answer(status === 'yes' ? "✅ You're down as coming. See you there!" : "❌ Got it, you can't make it.");
 }
 // Opens the private chat for a training: asks late / early / can't, or straight away for the reason.
@@ -525,6 +529,9 @@ async function privateMessage(env, message) {
   if (step === 'time') {
     const p = parseTime(text);
     if (!p) return ask(env, tgId, 'I didn\'t catch the time. Send it like 4:15pm.', 'e.g. 4:15pm');
+    // The time has to fall inside the training, or the excos get a meaningless "arriving at 10:00am".
+    const from = val(t.session, 'start') || '15:30', to = val(t.session, 'end') || '18:00';
+    if (!(p.time > from && p.time < to)) return ask(env, tgId, `Training runs ${clock(from)} to ${clock(to)}. What time between those will you ${status === 'late' ? 'get there' : 'leave'}?`, 'e.g. 4:15pm');
     time = p.time; reason = p.rest;
     if (!reason) {
       await fsSet(env, token, path, { date, status, step: 'reason', time, at: new Date().toISOString(), ...(val(chat, 'post') ? { post: val(chat, 'post') } : {}) });
