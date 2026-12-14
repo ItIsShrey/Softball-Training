@@ -221,7 +221,7 @@ function planHTML(){
     <button data-act="copy">Copy for Telegram</button><button class="primary" data-act="save"${S.readOnly?' disabled':''}>Save plan</button></div>`;
 
   const back=`<div class="plan-top"><button data-act="backCal">← Calendar</button><span class="muted small">${esc(pretty(d.date))}${saved?(d.published?' · members can see it':' · only excos can see it'):' · new plan'}</span></div>`;
-  return `${back}<div class="cols"><div class="stack">${session}${attend}${teams}</div><div class="stack">${timeline}</div></div>${gameHTML(d)}${actions}`;
+  return `${back}<div class="cols"><div class="stack">${cameHTML(d)}${session}${attend}${teams}</div><div class="stack">${timeline}</div></div>${gameHTML(d)}${actions}`;
 }
 
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -278,8 +278,8 @@ function calHTML(){
   if(!sel)panel='';
   else if(x){const rv=S.rsvps[sel]||{};const yes=Object.values(rv).filter(v=>v===true).length,no=Object.values(rv).filter(v=>v===false).length,late=Object.values(S.rinfo[sel]||{}).filter(v=>v.status==='late'||v.status==='early').length;
     panel=`<section class="card"><div class="card-h"><h2>${esc(pretty(sel))}</h2>${x.published?'<span class="pill good">Members can see it</span>':'<span class="pill warn">Only excos</span>'}</div>
-      <div class="cal-sum"><span>${esc(venueLabel(x.venue))}</span><span>${fmt(toMin(x.start))}–${fmt(toMin(x.end))}</span><span>${(x.attendees||[]).length} ticked as coming</span>${x.published?`<span>${yes} coming${late?` (${late} late or leaving early)`:''} · ${no} can't</span>`:''}</div>
-      <div class="row"><button class="primary" data-act="openPlan" data-date="${sel}">View plan</button></div></section>`}
+      <div class="cal-sum"><span>${esc(venueLabel(x.venue))}</span><span>${fmt(toMin(x.start))}–${fmt(toMin(x.end))}</span>${sel<=sgToday()&&x.came?`<span>${x.came.length} came</span>`:`<span>${(x.attendees||[]).length} ticked as coming</span>`}${x.published?`<span>${yes} coming${late?` (${late} late or leaving early)`:''} · ${no} can't</span>`:''}</div>
+      <div class="row"><button class="primary" data-act="openPlan" data-date="${sel}">${sel<=sgToday()&&!x.came?'Mark who came':'View plan'}</button></div></section>`}
   else panel=`<section class="card"><h2>${esc(pretty(sel))}</h2><p class="muted" style="margin:0">No plan for this day yet.${(dow(sel)===3||dow(sel)===5)?'':' It isn\'t a usual training day.'}</p><div class="row"><button class="primary" data-act="openPlan" data-date="${sel}">Make a plan</button></div></section>`;
   if(sel)panel+=eventPanelHTML(sel)+`<div class="row"><button data-act="evNew" data-date="${sel}">+ Add a tournament, friendly or social</button></div>`;
   if(S.ev)panel=eventFormHTML();
@@ -461,7 +461,7 @@ function membersHTML(){
       <div class="row"><button data-act="tgPasteSave">Save usernames</button><span class="small muted">${esc(S.tgMsg||'')}</span></div></div></details></section>`;
   const pins=ms.length?tgCard
     :`<section class="card"><h2>Import roster</h2><p class="small muted" style="margin:0">Load the backup file with your members and drills to get started.</p><input type="file" id="import-file" accept="application/json,.json"></section>`;
-  return `${requestsHTML()}<div class="cols"><div class="stack">${form}${pins}${excosHTML()}${dataHTML()}</div><div class="stack">${summary}${list}</div></div>`;
+  return `${requestsHTML()}<div class="cols"><div class="stack">${form}${pins}${excosHTML()}${dataHTML()}</div><div class="stack">${summary}${statsHTML()}${list}</div></div>`;
 }
 
 function drillsHTML(){
@@ -618,6 +618,51 @@ async function write(fn,ok){
 }
 function markDirty(){S.dirty=true}
 let confirmT;
+// ---------- Who came, and attendance stats ----------
+// After a training, an exco ticks who turned up. It's saved on the training straight away (not with "Save plan").
+const saidYes=date=>Object.entries(S.rsvps[date]||{}).filter(([,v])=>v===true).map(([id])=>id);
+async function saveCame(date,came){const ok=await write(()=>S.db.doc('sessions/'+date).update({came,cameAt:new Date().toISOString(),cameBy:S.user.uid}));
+  if(ok){S.sessions[date]={...S.sessions[date],came};render()}}
+function cameHTML(d){
+  const live=S.sessions[d.date];
+  if(!live||d.date>sgToday())return '';
+  const came=new Set(live.came||[]),yes=saidYes(d.date),rinfo=S.rinfo[d.date]||{};
+  const marked=Array.isArray(live.came);
+  const active=S.members.filter(m=>m.active!==false);
+  // Who said yes (or was ticked for the plan) first; everyone else behind "Show everyone".
+  const likely=new Set([...yes,...(live.attendees||[]),...came]);
+  const list=active.filter(m=>S.cameAll||likely.has(m.id)).sort((a,b)=>a.name.localeCompare(b.name));
+  const noShow=yes.filter(id=>marked&&!came.has(id)&&active.some(m=>m.id===id)).length;
+  const tag=id=>{const r=rinfo[id];return r&&r.status==='late'?' <span class="muted">· late</span>':r&&r.status==='early'?' <span class="muted">· left early</span>':yes.includes(id)?'':' <span class="muted">· no reply</span>'};
+  return `<section class="card came-card"><div class="card-h"><h2>Who came</h2>${marked?`<span class="pill good">${came.size} came</span>`:'<span class="pill warn">Not marked yet</span>'}</div>
+    <p class="small muted" style="margin:0">Tick who turned up. It saves as you go and counts towards each member's attendance.${marked&&noShow?` ${noShow} said yes but didn't come.`:''}</p>
+    <div class="row"><button data-act="cameYes">Everyone who said yes came</button>${marked?`<button class="ghost" data-act="cameNone">Clear</button>`:''}</div>
+    <div class="chips att">${list.map(m=>`<button class="chip" data-act="came" data-id="${esc(m.id)}" aria-pressed="${came.has(m.id)}">${av(m,24)}${esc(m.name)}${tag(m.id)}</button>`).join('')||'<span class="muted small">Nobody said yes. Show everyone to tick who came.</span>'}</div>
+    <div class="row"><button class="ghost" data-act="cameAll">${S.cameAll?'Show only who said yes':'Show everyone'}</button></div></section>`;
+}
+// Attendance over the last few weeks: only trainings where someone marked who came count.
+function statsHTML(){
+  const days=S.statsDays||90,from=sgDate(Date.now()-days*864e5),today=sgToday();
+  const past=Object.values(S.sessions).filter(x=>x.date>=from&&x.date<=today&&(x.published||Array.isArray(x.came)));
+  const marked=past.filter(x=>Array.isArray(x.came)),unmarked=past.length-marked.length;
+  const range=`<div class="seg" role="group" aria-label="Period">${[[28,'4 weeks'],[90,'3 months']].map(([n,l])=>`<button data-act="statsRange" data-n="${n}" aria-pressed="${days===n}">${l}</button>`).join('')}</div>`;
+  const head=`<div class="card-h"><h2>Attendance</h2>${range}</div>`;
+  if(!marked.length)return `<section class="card">${head}<p class="small muted" style="margin:0">${past.length?`${past.length} training${past.length>1?'s':''} in this period, but nobody has marked who came yet. Open a past training and tick who turned up.`:'No trainings in this period yet.'}</p></section>`;
+  const rows=S.members.filter(m=>m.active!==false).map(m=>{let came=0,noShow=0,late=0,replied=0,asked=0;
+    for(const x of marked){const c=x.came.includes(m.id),r=(S.rsvps[x.date]||{})[m.id],i=(S.rinfo[x.date]||{})[m.id];
+      if(c)came++;if(r===true&&!c)noShow++;if(c&&i&&(i.status==='late'||i.status==='early'))late++;if(x.published){asked++;if(r!==undefined)replied++}}
+    return {m,came,noShow,late,pct:Math.round(came/marked.length*100),rep:asked?Math.round(replied/asked*100):null}})
+    .sort((a,b)=>b.pct-a.pct||a.m.name.localeCompare(b.m.name));
+  const avgPct=Math.round(avg(rows.map(r=>r.pct)));
+  const top=rows.filter(r=>r.came>0).slice(0,3);
+  return `<section class="card">${head}
+    <div class="stats"><div class="stat"><b>${marked.length}</b><span class="small muted">trainings counted</span></div><div class="stat"><b>${avgPct}%</b><span class="small muted">average attendance</span></div>
+      <div class="stat"><b>${rows.reduce((s,r)=>s+r.noShow,0)}</b><span class="small muted">said yes, didn't come</span></div></div>
+    ${top.length?`<div class="small"><span class="eyebrow">Top attenders</span> ${top.map((r,i)=>`${['🥇','🥈','🥉'][i]} ${esc(r.m.name)} (${r.pct}%)`).join(' · ')}</div>`:''}
+    ${unmarked?`<p class="small muted" style="margin:0">${unmarked} training${unmarked>1?'s':''} in this period ${unmarked>1?"haven't been marked, so they don't":"hasn't been marked, so it doesn't"} count.</p>`:''}
+    <div class="stat-table" role="table" aria-label="Attendance by member"><div class="st-row st-head" role="row"><span role="columnheader">Member</span><span role="columnheader">Came</span><span role="columnheader" title="Said yes but didn't come">No-shows</span><span role="columnheader">Late / early</span><span role="columnheader">Replied</span></div>
+      ${rows.map(r=>`<div class="st-row" role="row"><span role="cell" class="st-name">${av(r.m,24)}${esc(r.m.name)}</span><span role="cell"><span class="st-bar"><i style="width:${r.pct}%"></i></span>${r.pct}% <span class="muted">(${r.came}/${marked.length})</span></span><span role="cell">${r.noShow||'–'}</span><span role="cell">${r.late||'–'}</span><span role="cell">${r.rep==null?'–':r.rep+'%'}</span></div>`).join('')}</div></section>`;
+}
 // ---------- Weekly trainings: fill the next few weeks from a pattern ----------
 // The pattern is remembered on this device. Days that already have a plan are left alone.
 const WEEKDAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -725,6 +770,11 @@ const A={
   calMove({n}){const [y,m]=S.calMonth.split('-').map(Number);const d=new Date(y,m-1+(+n),1);S.calMonth=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;needMonth(S.calMonth)},
   calToday(){const t=sgToday();S.calMonth=t.slice(0,7);S.calSel=t},
   openPlan({date}){location.hash='plan/'+date},
+  async came({id}){const d=S.draft;const live=d&&S.sessions[d.date];if(!live)return;const list=new Set(live.came||[]);list.has(id)?list.delete(id):list.add(id);await saveCame(d.date,[...list])},
+  async cameYes(){const d=S.draft;const live=d&&S.sessions[d.date];if(!live)return;await saveCame(d.date,[...new Set([...(live.came||[]),...saidYes(d.date)])])},
+  async cameNone(){const d=S.draft;if(!d||!S.sessions[d.date])return;await saveCame(d.date,[])},
+  cameAll(){S.cameAll=!S.cameAll},
+  statsRange({n}){S.statsDays=+n},
   wkOpen(){S.weekly=loadWeekly()},
   wkClose(){S.weekly=null},
   async wkGo(){const w=S.weekly;if(!w||S.busy)return;const add=weeklyDates(w).filter(x=>!x.taken);if(!add.length)return;
@@ -760,7 +810,7 @@ const A={
   async exDel({id}){if(!armConfirm('ex'+id))return;await write(()=>S.db.doc('admins/'+id).delete(),'Exco removed');render()},
   async save(){const d=clone(S.draft);d.updatedAt=new Date().toISOString();
     // Keep the bot's "posted" time even if this page was opened before the training was posted.
-    const live=S.sessions[d.date];if(live&&live.announcedAt)d.announcedAt=live.announcedAt;markChanged(d,live,['start','end','venue']);if(await write(()=>S.db.doc('sessions/'+d.date).set(d),'Plan saved')){S.dirty=false;S.blocksEdited=true;render()}},
+    const live=S.sessions[d.date];if(live&&live.announcedAt)d.announcedAt=live.announcedAt;markChanged(d,live,['start','end','venue']);if(live&&live.came)d.came=live.came;else delete d.came;if(await write(()=>S.db.doc('sessions/'+d.date).set(d),'Plan saved')){S.dirty=false;S.blocksEdited=true;render()}},
   async delsess(){if(!armConfirm('delsess'))return;const date=S.draft.date;if(await write(()=>S.db.doc('sessions/'+date).delete(),'Plan deleted')){S.dirty=true;render()}},
   copy(){const txt=planText();const done=()=>toast('Plan copied. Paste it into the group chat.');
     const fallback=()=>{S.paste=S.paste;const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();ok?done():toast("Couldn't copy here. Try from a browser.")};

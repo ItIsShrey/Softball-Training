@@ -28,6 +28,10 @@ put('events/e1',{type:'friendly',title:'Friendly vs NUS',date:sat,start:'09:00',
 put('events/old',{type:'social',title:'Old social',date:old,start:'19:00',end:'21:00',published:true});
 ['m1','m3'].forEach(id=>put(`eventReplies/e1_${id}`,{eventId:'e1',memberId:id,going:true}));
 ['m1','m3','m5'].forEach(id=>put(`rsvps/${wed}_${id}`,{date:wed,memberId:id,status:'yes',going:true,uid:'x',at:'now'}));
+const past=sg(now-3*dayMs);window.__pastDate=past;
+put('sessions/'+past,{date:past,venue:'Kallang',start:'15:30',end:'18:00',published:true,attendees:[],blocks:[]});
+['m1','m3'].forEach(id=>put(`rsvps/${past}_${id}`,{date:past,memberId:id,status:'yes',going:true,uid:'x',at:'now'}));
+put(`rsvps/${past}_m2`,{date:past,memberId:'m2',status:'no',going:false,uid:'x',at:'now'});
 // tiny reactive store
 const subs=new Set();const notify=()=>subs.forEach(f=>f());
 const docsIn=c=>Object.keys(D).filter(k=>k.startsWith(c+'/')&&k.split('/').length===c.split('/').length+1).map(k=>({id:k.split('/').pop(),data:()=>D[k]}));
