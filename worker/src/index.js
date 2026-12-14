@@ -26,6 +26,12 @@ export default {
     if (request.method === 'POST' && url.pathname === '/telegram') {
       return telegramUpdate(request, env).catch(e => { console.log('telegram update error', String(e && e.message || e)); return new Response('ok'); });
     }
+    if (request.method === 'POST' && url.pathname === '/login/start') {
+      return loginStart(request, env, cors).catch(e => { console.log('login start error', String(e && e.message || e)); return json({ error: 'failed' }, 500, cors); });
+    }
+    if (request.method === 'POST' && url.pathname === '/login/check') {
+      return loginCheck(request, env, cors).catch(e => { console.log('login check error', String(e && e.message || e)); return json({ error: 'failed' }, 500, cors); });
+    }
     if (request.method === 'POST' && url.pathname === '/notify') {
       return notifyExcos(request, env, cors).catch(e => { console.log('notify error', String(e && e.message || e)); return new Response(null, { status: 204, headers: cors }); });
     }
@@ -262,6 +268,63 @@ async function announceEvent(request, env, cors) {
   return json({ ok: true, announcedAt }, 200, cors);
 }
 
+// ---------- Logging in through the Telegram app ----------
+// Instead of Telegram's login window, the page asks for a one-off code (/login/start), opens the bot in the Telegram
+// app with it, and the person taps Start and then "Log me in". The page keeps asking /login/check until that's done
+// and then gets the same Firebase token as a normal Telegram login. The page also holds a key that never goes through
+// Telegram, so someone who only sees the code (a screenshot of the link) can't use it.
+const LOGIN_MINUTES = 10;
+const randomId = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+const sha256 = async s => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+async function loginStart(request, env, cors) {
+  if (!env.FIREBASE_PROJECT_ID || !env.BOT_TOKEN) return json({ error: 'not_set_up' }, 409, cors);
+  const code = randomId(18), key = randomId(24);
+  const token = await googleAccessToken(env);
+  const res = await fetch(`${fsUrl(env, 'loginCodes')}?documentId=${code}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { keyHash: { stringValue: await sha256(key) }, at: { stringValue: new Date().toISOString() } } }) });
+  if (!res.ok) throw new Error(`login code ${res.status}`);
+  // Makes sure Telegram sends the Start tap here (the same thing posting a training does).
+  await setWebhook(env, new URL(request.url).origin);
+  return json({ code, key, bot: await botUsername(env) }, 200, cors);
+}
+const loginFresh = doc => doc && Date.now() - Date.parse(val(doc, 'at')) < LOGIN_MINUTES * 60 * 1000;
+async function loginCheck(request, env, cors) {
+  let body;
+  try { body = await request.json(); } catch { return json({ error: 'bad_request' }, 400, cors); }
+  const code = String((body && body.code) || ''), key = String((body && body.key) || '');
+  if (!/^[A-Za-z0-9_-]{24}$/.test(code) || !key) return json({ error: 'bad_request' }, 400, cors);
+  const token = await googleAccessToken(env);
+  const doc = await firestoreGet(env, token, `loginCodes/${code}`, true);
+  if (!doc || !timingSafeEqual(await sha256(key), String(val(doc, 'keyHash') || ''))) return json({ error: 'expired' }, 410, cors);
+  if (!loginFresh(doc)) { await fsDelete(env, token, `loginCodes/${code}`); return json({ error: 'expired' }, 410, cors); }
+  if (val(doc, 'confirmed') !== true) return json({ pending: true }, 200, cors);
+  // One use only.
+  await fsDelete(env, token, `loginCodes/${code}`);
+  const tgId = String(val(doc, 'tgId') || ''), username = String(val(doc, 'username') || '');
+  if (!/^\d+$/.test(tgId)) return json({ error: 'expired' }, 410, cors);
+  const fbToken = await firebaseCustomToken(env, 'tg:' + tgId, { tg: tgId, tgUsername: username });
+  return json({ token: fbToken, uid: 'tg:' + tgId, name: String(val(doc, 'name') || ''), username }, 200, cors);
+}
+// "/start login_<code>" in the private chat: ask them to confirm, so a link someone else sent can't log them in by surprise.
+async function loginAsk(env, message, code) {
+  const token = await googleAccessToken(env);
+  const doc = await firestoreGet(env, token, `loginCodes/${code}`, true);
+  if (!loginFresh(doc) || val(doc, 'confirmed') === true) return dm(env, message.from.id, 'That login link has expired. Go back to the site and tap "Open Telegram" again.');
+  return dm(env, message.from.id, 'Log in to SMU Softball on the phone or computer where you just tapped "Open Telegram"?\n\nOnly tap the button if you started this yourself.',
+    { reply_markup: { inline_keyboard: [[{ text: '✅ Log me in', callback_data: `l|${code}` }]] } });
+}
+async function loginConfirm(env, q, code, answer) {
+  const token = await googleAccessToken(env);
+  const doc = await firestoreGet(env, token, `loginCodes/${code}`, true);
+  const edit = text => q.message ? tg(env, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text }).catch(() => {}) : null;
+  if (!loginFresh(doc) || val(doc, 'confirmed') === true) { await answer('That login link has expired. Start again on the site.', true); return edit('That login link has expired.'); }
+  if (!(await inClubGroup(env, q.from.id))) { await answer("This is for SMU Softball members. Log in with the Telegram account you use in the club group, or ask an exco to add you.", true); return; }
+  const name = [q.from.first_name, q.from.last_name].filter(Boolean).join(' ').slice(0, 100);
+  await fsSet(env, token, `loginCodes/${code}`, { keyHash: val(doc, 'keyHash'), at: val(doc, 'at'), confirmed: true, tgId: String(Number(q.from.id)), username: String(q.from.username || '').slice(0, 40), name });
+  await answer("✅ You're logged in");
+  await edit("✅ You're logged in. Go back to the site, it will carry on by itself.");
+}
+
 // ---------- Replying from the Telegram post ----------
 // Members tap ✅ or ❌ under a training or event the bot posted. Telegram sends the tap here; we work out who it is from
 // their Telegram account (the login they linked in the app), apply the same checks as the database rules, save the
@@ -313,6 +376,12 @@ async function telegramUpdate(request, env) {
     await tg(env, 'sendMessage', { chat_id: chat.id, text: `This chat's ID is ${chat.id}`, reply_to_message_id: incoming.message_id }).catch(() => {});
     return ok();
   }
+  // "/start login_<code>": opened from "Open Telegram" on the site's login screen.
+  const login = text && /^\/start\s+login_([A-Za-z0-9_-]{24})$/.exec(text);
+  if (login && incoming.chat && incoming.chat.type === 'private' && incoming.from) {
+    await loginAsk(env, incoming, login[1]).catch(e => console.log('login ask error', String(e && e.message || e)));
+    return ok();
+  }
   // A message in someone's private chat with the bot: the time or reason they were asked for.
   if (incoming && incoming.chat && incoming.chat.type === 'private' && incoming.from) {
     try { await privateMessage(env, incoming); } catch (e) {
@@ -324,6 +393,11 @@ async function telegramUpdate(request, env) {
   const q = update && update.callback_query;
   if (!q || !q.id || !q.from) return ok();
   const answer = (text, alert = false, url) => tg(env, 'answerCallbackQuery', { callback_query_id: q.id, text, show_alert: alert, ...(url ? { url } : {}) });
+  const lg = /^l\|([A-Za-z0-9_-]{24})$/.exec(String(q.data || ''));
+  if (lg) {
+    try { await loginConfirm(env, q, lg[1], answer); } catch (e) { console.log('login confirm error', String(e && e.message || e)); await answer("Couldn't log you in. Try again.", true); }
+    return ok();
+  }
   // r = a training post, e = an event post, p = the choices in the private chat (late, early, or can't).
   const m = /^([rep])\|([A-Za-z0-9_-]{1,40})\|(yes|no|part|late|early|1|0)$/.exec(String(q.data || ''));
   if (!m) { await answer(''); return ok(); }

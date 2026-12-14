@@ -321,3 +321,18 @@ test('coach marks who came to a past training, and the attendance stats count it
   assert.match(await p.textContent('body'), /Top attenders/);
   await p.done();
 });
+
+test('logging in through the Telegram app: the button opens the bot, and the page carries on once it is confirmed', async () => {
+  const p = await open('index.html?as=out');
+  const href = await p.getAttribute('[data-act="alGo"]', 'href');
+  assert.ok(href.startsWith('tg://resolve?domain=demo_bot&start=login_'), 'on a computer it opens the Telegram app');
+  await p.route(u => u.href.startsWith('tg:'), r => r.abort());
+  await p.evaluate(() => { const a = document.querySelector('[data-act="alGo"]'); a.removeAttribute('href'); a.click(); });
+  await p.waitForTimeout(500);
+  assert.match(await p.textContent('.banner'), /Log me in/);
+  await p.evaluate(() => { window.__alOk = true; });
+  await p.waitForTimeout(3800);
+  assert.ok(await p.evaluate(() => window.__alChecks) >= 1, 'it checks');
+  assert.match(await p.textContent('body'), /Hi Bella/, 'logged in');
+  await p.done();
+});

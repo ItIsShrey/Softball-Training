@@ -343,3 +343,6 @@ button.primary.danger:hover{background:var(--bad);filter:brightness(1.08)}
 .st-bar i{display:block;height:100%;background:var(--accent)}
 .st-row>:nth-child(2){white-space:nowrap}
 @media (max-width:520px){.st-row{grid-template-columns:minmax(0,1fr) 76px 52px 52px;font-size:13px}.st-row>:nth-child(5),.st-row .muted{display:none}.st-bar{width:24px}}
+/* Logging in through the Telegram app */
+.tg-app{min-height:48px;font-size:16px;flex:1;max-width:360px}
+.tg-alt summary{cursor:pointer}
