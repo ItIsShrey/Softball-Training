@@ -26,7 +26,7 @@ const firstName=n=>{n=String(n||'');if(n.includes(','))return n.split(',')[1].tr
 const norm=s=>String(s).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,'').replace(/\s+/g,' ').trim();
 
 const NEXT=new URLSearchParams(location.search).get('next');
-const M={notes:{},photos:{},photosLoaded:false,admin:false,showProfile:false,req:null,uid:null,me:null,roster:{},sessions:[],rsvps:{},events:[],evReplies:{},q:'',pick:null,err:'',busy:false,open:{},form:null};
+const M={status:'loading',gotSessions:false,notes:{},photos:{},photosLoaded:false,admin:false,showProfile:false,req:null,uid:null,me:null,roster:{},sessions:[],rsvps:{},events:[],evReplies:{},q:'',pick:null,err:'',busy:false,open:{},form:null};
 function copyText(txt){const done=()=>toast('Code copied');
   const fallback=()=>{const ta=document.createElement('textarea');ta.value=txt;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();ok?done():toast("Couldn't copy. Press and hold the code to copy it.")};
   try{navigator.clipboard.writeText(txt).then(done,fallback)}catch(e){fallback()}}
@@ -38,7 +38,7 @@ function render(){
   const a=document.activeElement,fid=a&&a.id;let sel=null;
   try{if(a&&'selectionStart' in a)sel=[a.selectionStart,a.selectionEnd]}catch(e){}
   if(M.status==='noconfig')app.innerHTML=`<section class="card"><h2>Not set up yet</h2><p class="muted">The club hasn't connected this page to its database yet.</p></section>`;
-  else if(M.status==='loading')return;
+  else if(M.status==='loading')app.innerHTML=LOADER;
   else if(M.status==='error')app.innerHTML=`<section class="card"><h2>Can't load trainings</h2><p class="muted">Check your connection and reload the page.</p></section>`;
   else if(M.status==='tglogin'){app.innerHTML=tgLoginHTML();mountTelegramButton(document.getElementById('tg-login'),onTelegram)}
   else if(M.status==='login')app.innerHTML=loginHTML();
@@ -252,6 +252,8 @@ async function saveEventReply(id,going){
   M.busy=false;render();
 }
 
+// Shown until we know who's logged in and their trainings have arrived, so nobody taps a screen that's about to change.
+const LOADER='<div class="loader" role="status"><span class="spin" aria-hidden="true"></span><span class="muted">Loading…</span></div>';
 function homeHTML(){
   const today=sgToday();
   const up=M.sessions.filter(x=>x.date>=today).sort((a,b)=>a.date.localeCompare(b.date));
@@ -259,6 +261,7 @@ function homeHTML(){
   const items=[...up.map(x=>({k:x.date+' '+(x.start||'15:30'),html:()=>trainingHTML(x)})),...evs.map(e=>({k:e.date+' '+(e.start||''),html:()=>eventHTML(e)}))].sort((a,b)=>a.k.localeCompare(b.k));
   const sub=[up.length?`${up.length} training${up.length>1?'s':''}`:'',evs.length?`${evs.length} event${evs.length>1?'s':''}`:''].filter(Boolean).join(' and ');
   const bar=`<div class="hello">${M.me?`<button class="avbtn" data-act="profile" aria-label="Your profile">${meAv(44)}</button>`:''}<div><div class="hi">Hi${M.me?` ${esc(firstName(M.roster[M.me]||''))}`:''}</div><div class="small muted">${sub?sub+' coming up':'Nothing posted yet'}</div></div><div class="row">${M.admin?'<a class="btnlink" href="coach.html">Coach view</a>':''}<button class="ghost" data-act="profile" aria-expanded="${M.showProfile}">${M.showProfile?'Close':'Profile'}</button></div></div>${M.showProfile?profileHTML():''}`;
+  if(M.me&&!M.gotSessions)return LOADER;
   if(!M.me)return bar+`<section class="card"><h2>Link your name</h2><p class="muted" style="margin:0">To reply to trainings, find your name and an exco will confirm it. You only do this once.</p><div class="row"><button class="primary" data-act="tolink">Find my name</button></div></section>`;
   return `${bar}
     ${items.length?items.map(i=>i.html()).join(''):`<section class="card"><h2>Nothing posted yet</h2><p class="muted" style="margin:0">When the excos post the next training or event, it'll show here and you can reply.</p></section>`}`;
@@ -333,8 +336,10 @@ async function afterAuth(u){
   let c=await db.doc('claims/'+M.uid).get();
   // A link to a name that has since been removed from the roster (e.g. after a new term) is cleared, so they can pick again.
   if(c.exists&&c.data().memberId&&!(await db.doc('roster/'+c.data().memberId).get()).exists){try{await db.doc('claims/'+M.uid).delete()}catch(e){}c={exists:false,data:()=>({})}}
-  if(c.exists&&c.data().memberId){M.me=c.data().memberId;M.status='home';startData()}else M.status=M.admin?'home':'login';
-  if(!M.me){await autoLink();if(!M.me)watchLink()}
+  // Stays on the loader until we know for sure whether they're linked (including by their @username), so the
+  // "Link your name" screen never flashes up for someone who is.
+  if(c.exists&&c.data().memberId){M.me=c.data().memberId;M.status='home';startData()}
+  else{await autoLink();if(!M.me){M.status=M.admin?'home':'login';watchLink()}}
 }
 // If an exco recorded this login's @username on a member, link straight away.
 async function autoLink(){
@@ -360,7 +365,7 @@ function startData(){
   const today=sgToday();
   const fail=()=>{M.status='error';render()};
   // Only today's and later trainings (their ids are dates). If that query is ever refused, load all posted ones instead.
-  const gotSessions=s=>{M.sessions=s.docs.map(x=>({...x.data(),date:x.id}));render()};
+  const gotSessions=s=>{M.sessions=s.docs.map(x=>({...x.data(),date:x.id}));M.gotSessions=true;render()};
   db.collection('sessions').where('published','==',true).where('__name__','>=',today).onSnapshot(gotSessions,()=>db.collection('sessions').where('published','==',true).onSnapshot(gotSessions,fail));
   db.collection('photos').onSnapshot(s=>{M.photos=Object.fromEntries(s.docs.map(x=>[x.id,x.data().src||'']));
     if(!M.photosLoaded){M.photosLoaded=true;useTelegramPhoto(s.docs.some(x=>x.id===M.me))}render()},()=>{});
