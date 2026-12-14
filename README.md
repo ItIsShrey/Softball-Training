@@ -44,6 +44,10 @@ Telegram signs each login with your bot's token, and a small Cloudflare Worker (
    It prints a URL like `https://softball-telegram-auth.<you>.workers.dev`.
 5. **Turn it on in the site**: in `public/js/firebase-config.js` set `telegram.bot` to the bot username (no @) and `telegram.authUrl` to the Worker URL plus `/auth/telegram`. Run `firebase deploy` again.
 
+### Logging in through the Telegram app
+
+The login screen's main button, **Open Telegram to log in**, opens the bot in the Telegram app (phone or computer) with a one-off code. The person taps Start, then **✅ Log me in**, and the page logs them in by itself, with no login window or phone number. The bot checks they're in the club group first, as a normal login does. Codes last 10 minutes and work once. The page also keeps a key that never goes through Telegram, so seeing someone's link isn't enough to use it. Codes are kept in the `loginCodes` collection, which only the Worker uses. Telegram's own login window is still there under "Or log in with Telegram's login window".
+
 ### Club group only
 
 Set `GROUP_CHAT_ID` in `worker/wrangler.toml` to the club's Telegram group ID and add the bot to that group. Then only people in the group can log in. `ALWAYS_ALLOW` lists Telegram IDs that can always log in (the owner), so a wrong group ID can't lock you out. Run `npx wrangler deploy` after changing either.

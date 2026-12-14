@@ -47,8 +47,11 @@ function col(path,filters=[]){const q=()=>({docs:docsIn(path).filter(d=>filters.
   where:(f,op,x)=>col(path,[...filters,[f,op,x]]),get:async()=>q(),
   onSnapshot:(next)=>{window.__log.push(path+JSON.stringify(filters));const f=()=>next(q());subs.add(f);setTimeout(f);return()=>subs.delete(f)}}}
 export const db={collection:col,doc:ref,watchIn:(p,f,ids,next)=>col(p,[[f,'in',ids]]).onSnapshot(next),batch:async ops=>{window.__batches=(window.__batches||0)+1;for(const [op,p,d] of ops){if(op==='delete')delete D[p];else D[p]=copy(d)}notify()}};
-export const currentUser=async()=>({uid:UID});export const logOut=async()=>{};
+export const currentUser=async()=>AS==='out'?null:({uid:UID});export const logOut=async()=>{};
 export const signInTelegram=async()=>({uid:UID});export const mountTelegramButton=(el)=>{el.innerHTML='<button class="primary">Log in with Telegram</button>'};
+// Logging in through the Telegram app: the test sets window.__alOk once "Log me in" was tapped.
+export const startAppLogin=async()=>{window.__alStarted=(window.__alStarted||0)+1;return {code:'c'.repeat(24),key:'k',web:'https://t.me/demo_bot?start=login_cccc',app:'tg://resolve?domain=demo_bot&start=login_cccc'}};
+export const checkAppLogin=async()=>{window.__alChecks=(window.__alChecks||0)+1;if(!window.__alOk)return null;auth.currentUser={uid:'tg:222'};return auth.currentUser};
 export const telegramProfile=async()=>({name:'Demo',username:'demo',photo:''});
 export const notifyExcos=()=>{};export const notifyLinkRequest=()=>{window.__pinged=true};
 export const announceTraining=async()=>({announcedAt:new Date().toISOString()});export const announceEvent=async()=>({announcedAt:new Date().toISOString()});

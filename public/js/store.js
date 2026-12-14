@@ -30,6 +30,26 @@ export async function signInTelegram(tgUser) {
   try { localStorage.setItem('tgProfile', JSON.stringify({ name: name || '', username: tgUser.username || '', photo: tgUser.photo_url || '' })); } catch (e) {}
   return auth.currentUser;
 }
+// Logging in through the Telegram app: get a one-off code, open the bot with it, then wait for "Log me in".
+const workerUrl = route => telegram.authUrl.replace(/\/auth\/telegram$/, route);
+export async function startAppLogin() {
+  const res = await fetch(workerUrl('/login/start'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  if (!res.ok) throw new Error('login_start_failed');
+  const { code, key, bot } = await res.json();
+  const b = bot || telegram.bot;
+  return { code, key, web: `https://t.me/${b}?start=login_${code}`, app: `tg://resolve?domain=${b}&start=login_${code}` };
+}
+// Resolves to the user once they've confirmed in Telegram, null while waiting; throws 'expired' or 'not_in_group'.
+export async function checkAppLogin({ code, key }) {
+  const res = await fetch(workerUrl('/login/check'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, key }) });
+  const body = await res.json().catch(() => ({}));
+  if (res.status === 410) throw new Error('expired');
+  if (!res.ok) return null;
+  if (!body.token) return null;
+  await signInWithCustomToken(auth, body.token);
+  try { localStorage.setItem('tgProfile', JSON.stringify({ name: body.name || '', username: body.username || '', photo: '' })); } catch (e) {}
+  return auth.currentUser;
+}
 // Telegram name and @username of the person logged in, for link requests. The username comes from the signed token.
 export async function telegramProfile() {
   let saved = {};

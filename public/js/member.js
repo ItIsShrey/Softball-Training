@@ -1,5 +1,5 @@
 // Member view (index.html).
-import { db, auth, configured, currentUser, logOut, telegramEnabled, signInTelegram, mountTelegramButton, telegramProfile, notifyExcos, notifyLinkRequest } from './store.js';
+import { db, auth, configured, currentUser, logOut, telegramEnabled, signInTelegram, mountTelegramButton, startAppLogin, checkAppLogin, telegramProfile, notifyExcos, notifyLinkRequest } from './store.js';
 import { avatar, shrinkPhoto, safePhoto } from './ui.js';
 
 const VENUES={MPSH:'MPSH (hall)',Kallang:'Kallang field',Jurong:'Jurong field'};
@@ -46,10 +46,31 @@ function render(){
   if(fid){const el=document.getElementById(fid);if(el&&el!==document.activeElement){el.focus({preventScroll:true});try{if(sel&&sel[0]!=null)el.setSelectionRange(sel[0],sel[1])}catch(e){}}}
 }
 
+// Logging in through the Telegram app (see startAppLogin): a code is fetched when the login screen shows, the button
+// opens the bot with it, and the page checks every few seconds until they tap "Log me in" in Telegram.
+const PHONE=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+let AL=null,alBusy=false,alTimer=0;
+async function alPrepare(){if(AL||alBusy)return;alBusy=true;
+  try{AL={...await startAppLogin(),until:0}}catch(e){AL=null}
+  alBusy=false;if(M.status==='tglogin')render()}
+function alPoll(){clearTimeout(alTimer);if(!AL||!AL.until||M.status!=='tglogin')return;
+  if(Date.now()>AL.until){AL=null;M.err='The login link timed out. Tap the button again.';render();alPrepare();return}
+  alTimer=setTimeout(async()=>{if(!AL||M.status!=='tglogin')return;
+    try{const u=await checkAppLogin(AL);if(u){AL=null;M.status='loading';render();await afterAuth(u);return}}
+    catch(e){if(e.message==='expired'){AL=null;M.err='The login link expired. Tap the button again.';render();alPrepare();return}}
+    alPoll()},document.hidden?6000:3000)}
+// Back from Telegram: check straight away.
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&AL&&AL.until)alPoll()});
 function tgLoginHTML(){
+  if(!AL)alPrepare();
+  const waiting=AL&&AL.until;
+  const btn=AL?`<a class="btnlink tg-app" data-act="alGo" href="${esc(PHONE?AL.web:AL.app)}"${PHONE?'':' rel="noopener"'}>Open Telegram to log in</a>`:`<button class="primary tg-app" disabled>Getting ready…</button>`;
   return `<section class="card"><h2>${NEXT==='coach'?'Log in to the coach view':'Log in'}</h2>
-    <p class="muted" style="margin:0">Everyone logs in here with Telegram, members and excos alike. You'll confirm in the Telegram app.</p>
-    <div id="tg-login" style="min-height:48px"></div>
+    <p class="muted" style="margin:0">Everyone logs in with Telegram, members and excos alike.</p>
+    <div class="row">${btn}</div>
+    ${waiting?`<div class="banner">In Telegram, tap <b>Start</b>, then <b>✅ Log me in</b>. This page carries on by itself.${PHONE?'':` Telegram didn't open? <a href="${esc(AL.web)}" target="_blank" rel="noopener">Open it in the browser</a>.`}</div>`
+      :`<p class="small muted" style="margin:0">Opens the SMU Softball bot in your Telegram app.</p>`}
+    <details class="tg-alt"><summary class="small muted">Or log in with Telegram's login window</summary><div id="tg-login" style="min-height:48px;margin-top:8px"></div></details>
     ${M.err?`<div class="banner bad">${esc(M.err)}</div>`:''}</section>`;
 }
 async function onTelegram(user){
@@ -244,6 +265,8 @@ function homeHTML(){
 }
 
 const A={
+  // Returns a promise so the click handler doesn't redraw the link while the browser is following it.
+  alGo(){if(AL){AL.until=Date.now()+9*60e3;M.err='';alPoll();setTimeout(render,400)}return Promise.resolve()},
   pick({id}){M.pick=id;M.err=''},
   unpick(){M.pick=null;M.err=''},
   skip(){M.status='home'},
