@@ -64,7 +64,7 @@ In the coach view, a training that's saved with "Members can see this training" 
 
 How it works for people:
 - **Members** tap "Log in with Telegram". If an exco recorded their @username they're in straight away; otherwise they pick their name once and an exco approves it.
-- **Excos** log in on the same page as members. Their code (`tg:<number>`) is on their profile. The owner pastes it under Members, then Excos, and they get a Coach view button.
+- **Excos** log in on the same page as members. Their code (`tg:<number>`) is on their profile, under **Joining the exco?**. The owner pastes it under Club, then Excos, and they get a Coach view button.
 
 
 ### Replying from the group post
@@ -146,9 +146,9 @@ On the Plan tab, pick a day and tap **+ Add a tournament, friendly or social**. 
 
 ## Backups and a new term
 
-On the Members tab, **Club data** has **Download backup**, which saves every member, drill, plan, event and reply to one file. The free plan keeps no backups, so download one now and then. **Load a backup** puts the records from a file back; it replaces records with the same name and deletes nothing.
+On the Club tab, **Club data** has **Download backup**, which saves every member, drill, plan, event and reply to one file. The free plan keeps no backups, so download one now and then. **Load a backup** puts the records from a file back; it replaces records with the same name and deletes nothing.
 
-At the start of a semester, open **New term**, tick everyone who has left and tap **Back up and remove**. A backup downloads first, then they're removed together with their Telegram link, @username and photo, so they can no longer log in. Their past replies stay. Then add the new members or import the roster.
+At the start of a semester, open **New term** on the Club tab, tick everyone who has left and tap **Back up and remove**. A backup downloads first, then they're removed together with their Telegram link, @username and photo, so they can no longer log in. Their past replies stay. Then add the new members or import the roster.
 
 When someone logs in and picks their name, the bot tells the exco chat so they can approve it under New logins.
 
