@@ -159,7 +159,7 @@ test('coach removes a member with everything linked to them, but keeps their pas
 });
 
 test('backup downloads everything, a new term removes the leavers, and the backup loads back', async () => {
-  const p = await open('coach.html?as=coach#members', { downloads: true });
+  const p = await open('coach.html?as=coach#club', { downloads: true });
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('[data-act="backup"]')]);
   const file = await dl.path();
   const backup = JSON.parse(await readFile(file, 'utf8'));
@@ -240,6 +240,8 @@ test('changing the place of a posted training tells members what changed', async
   const date = await c.evaluate(() => Object.values(window.__D).find(v => v && v.venue === 'MPSH' && v.published && v.date > new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)).date);
   await c.evaluate(d => { location.hash = 'plan/' + d; }, date);
   await c.waitForTimeout(400);
+  assert.equal(await c.$('#f-venue'), null, 'a saved training shows a summary, not the form');
+  await tap(c, '[data-act="details"]');
   await c.selectOption('#f-venue', 'Kallang');
   await tap(c, '[data-act="save"]');
   const s = (await c.db())['sessions/' + date];
@@ -380,6 +382,7 @@ test('changing the date with unsaved changes keeps them, and never drops them on
   const fri = Object.values(db0).find(v => v && v.venue === 'Kallang' && v.date > today).date;
   await p.evaluate(d => { location.hash = 'plan/' + d; }, fri);
   await p.waitForTimeout(400);
+  await tap(p, '[data-act="details"]');
   await p.selectOption('#f-venue', 'Jurong');
   const other = planned.find(d => d !== fri && d > today);
   await p.fill('#f-date', other); await p.dispatchEvent('#f-date', 'change'); await p.waitForTimeout(150);
@@ -391,5 +394,40 @@ test('changing the date with unsaved changes keeps them, and never drops them on
   const db = await p.db();
   assert.equal(db['sessions/' + free].venue, 'Jurong');
   assert.equal(db['sessions/' + fri].venue, 'Kallang', 'the original day is untouched');
+  await p.done();
+});
+
+test('members tab keeps the roster first, and club tools live in the Club tab', async () => {
+  const p = await open('coach.html?as=coach#members', { width: 1280 });
+  assert.equal(await p.$('#mf-name'), null, 'the add form is closed until asked for');
+  assert.equal(await p.$('[data-act="backup"]'), null, 'backups are not on Members');
+  await tap(p, '[data-act="mnew"]');
+  await p.fill('#mf-name', 'Uma Rao');
+  await tap(p, '[data-act="msave"]');
+  assert.ok(Object.values(await p.db()).some(v => v && v.name === 'Uma Rao'), 'member added');
+  assert.equal(await p.$('#mf-name'), null, 'the form closes after saving');
+  await p.evaluate(() => { location.hash = 'club'; });
+  await p.waitForTimeout(300);
+  const text = await p.textContent('#app');
+  for (const t of ['Excos', 'Club data', 'New term', 'Telegram usernames', 'Sign out']) assert.ok(text.includes(t), t + ' is in Club');
+  await p.done();
+});
+
+test('on a phone the plan editor hides the tab bar, and a station rotation keeps its team columns', async () => {
+  const p = await open('coach.html?as=coach', { width: 390 });
+  const date = await p.evaluate(() => Object.values(window.__D).find(v => v && v.venue === 'MPSH' && v.published && v.date > new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)).date);
+  await p.evaluate(d => { location.hash = 'plan/' + d; }, date);
+  await p.waitForTimeout(400);
+  assert.equal(await p.isVisible('nav.tabs'), false, 'tab bar hidden while editing');
+  await tap(p, '[data-act="rebuild"]');
+  assert.ok(await p.$('.blk .time'), 'an empty timeline is built in one tap');
+  const rot = await p.$('.blk.rot');
+  assert.ok(rot, 'MPSH plan has a station rotation');
+  const cols = await rot.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+  assert.equal(cols, 1, 'rotation block uses the full width');
+  assert.ok(await p.$$eval('.blk.rot th', th => th.length) >= 3, 'round plus a column for each team');
+  await p.evaluate(() => { location.hash = 'plan'; });
+  await p.waitForTimeout(300);
+  assert.equal(await p.isVisible('nav.tabs'), true, 'tab bar back on the calendar');
   await p.done();
 });

@@ -59,7 +59,7 @@ function newDraft(date){
 function loadDraft(date){
   S.dirty=false;S.blocksEdited=false;S.pasteMsg='';
   const saved=S.sessions[date];
-  if(saved){S.blocksEdited=true;return Object.assign({teams:{},attendees:[],blocks:[]},clone(saved))}
+  if(saved){S.blocksEdited=true;return Object.assign({numTeams:venueKind(saved.venue)==='MPSH'?3:2,teams:{},attendees:[],blocks:[]},clone(saved))}
   return newDraft(date);
 }
 function drillBlock(x,mins){return {id:rid(),kind:'drill',name:x.name,category:x.category,minutes:mins??x.minutes}}
@@ -124,11 +124,12 @@ function render(){
   if(S.status==='loading')return;
   if(S.status==='noconfig'){app.innerHTML=`<section class="card"><h2>Connect Firebase</h2><p class="muted">Paste your Firebase web config into <code>js/firebase-config.js</code> and reload. The README has the steps.</p></section>`;return}
   if(S.status==='signin'){location.replace('index.html?next=coach');return}
-  if(S.status==='denied'){const code=S.user&&S.user.uid;app.innerHTML=`<section class="card" style="max-width:520px"><h2>Not an exco yet</h2><p class="muted" style="margin:0">Only excos can open the planner. Send this code to the club owner, who can add you under Members, then Excos.</p><div class="codebox"><code>${esc(code)}</code><button data-act="copyCode" data-code="${esc(code)}">Copy</button></div><div class="row"><a class="btnlink" href="index.html">Go to my trainings</a><button class="ghost" data-act="signout">Use another account</button></div></section>`;return}
+  if(S.status==='denied'){const code=S.user&&S.user.uid;app.innerHTML=`<section class="card" style="max-width:520px"><h2>Not an exco yet</h2><p class="muted" style="margin:0">Only excos can open the planner. Send this code to the club owner, who can add you under Club, then Excos.</p><div class="codebox"><code>${esc(code)}</code><button data-act="copyCode" data-code="${esc(code)}">Copy</button></div><div class="row"><a class="btnlink" href="index.html">Go to my trainings</a><button class="ghost" data-act="signout">Use another account</button></div></section>`;return}
   const a=document.activeElement,fid=a&&a.id;let sel=null;
   try{if(a&&'selectionStart' in a)sel=[a.selectionStart,a.selectionEnd]}catch(e){}
   const banner=S.readOnly?`<div class="banner">Your changes aren't being saved. Check that your email is on the exco list.</div>`:'';
-  app.innerHTML=banner+(S.view==='members'?membersHTML():S.view==='drills'?drillsHTML():(S.planDate&&S.draft)?planHTML():calHTML());
+  const editing=S.view==='plan'&&!!(S.planDate&&S.draft);document.body.classList.toggle('editing',editing);
+  app.innerHTML=banner+(S.view==='members'?membersHTML():S.view==='club'?clubHTML():S.view==='drills'?drillsHTML():editing?planHTML():calHTML());
   if(fid){const el=document.getElementById(fid);if(el&&el!==document.activeElement){el.focus({preventScroll:true});try{if(sel&&sel[0]!=null)el.setSelectionRange(sel[0],sel[1])}catch(e){}}}
 }
 
@@ -143,7 +144,13 @@ function planHTML(){
   const budget=diff===0?`<span class="pill good">Fills ${fmt(toMin(d.start))}–${fmt(toMin(d.end))}</span>`
     :diff>0?`<span class="pill warn">${diff} min unplanned</span>`:`<span class="pill bad">Over by ${-diff} min</span>`;
 
-  const session=`<section class="card"><div class="card-h"><h2>Session</h2><span class="muted small">${esc(pretty(d.date))}</span></div>
+  const teamSeg=`<div class="seg" role="group" aria-label="Number of teams">${[2,3].map(n=>`<button data-act="teams" data-n="${n}" aria-pressed="${d.numTeams===n}" aria-label="${n} teams">${n}</button>`).join('')}</div>`;
+  const details=!saved||S.editDetails;
+  const venueLabel=(VENUES.find(v=>v.id===d.venue)||{label:d.venue}).label;
+  const summary=details?'':`<section class="card sess-sum"><div class="sum-main"><h2>${esc(pretty(d.date))}</h2><span class="muted">${esc(venueLabel)} · ${esc(span(d.start,d.end))}</span>
+      <span class="pill ${d.published?'good':''}">${d.published?'Members can see it':'Only excos can see it'}</span></div>
+      <div class="sum-act"><button data-act="details" id="sum-edit">Edit details</button></div>${postHTML(d)}</section>`;
+  const session=!details?'':`<section class="card"><div class="card-h"><h2>Session</h2>${saved?'<button class="ghost" data-act="details">Done</button>':`<span class="muted small">${esc(pretty(d.date))}</span>`}</div>
     <div class="g2">
       <label class="f">Date<input type="date" id="f-date" data-f="date" value="${esc(d.date)}"></label>
       <label class="f">Venue<select id="f-venue" data-f="venue">${VENUES.map(v=>`<option value="${v.id}"${v.id===d.venue?' selected':''}>${esc(v.label)}</option>`).join('')}</select></label>
@@ -153,8 +160,6 @@ function planHTML(){
     <div style="display:grid;gap:6px"><label class="check"><input type="checkbox" id="f-pub" data-fb="published"${d.published?' checked':''}><span>Members can see this training and reply</span></label>
       <label class="check"><input type="checkbox" id="f-tv" data-fb="teamsVisible"${d.teamsVisible?' checked':''}${d.published?'':' disabled'}><span>Show teams and game lineups to members</span></label></div>
     ${postHTML(d)}
-    <div class="row"><span class="eyebrow">Teams</span><div class="seg" role="group" aria-label="Number of teams">${[2,3].map(n=>`<button data-act="teams" data-n="${n}" aria-pressed="${d.numTeams===n}">${n}</button>`).join('')}</div>
-    <span class="muted small">${kind==='MPSH'?'MPSH usually runs 2 batting stations and 1 fielding.':'Field days run drills one after another.'}</span></div>
   </section>`;
 
   let attend;
@@ -164,10 +169,10 @@ function planHTML(){
     const list=[...S.members].filter(m=>m.active!==false).sort((a,b)=>a.name.localeCompare(b.name));
     const q=norm(S.attQ||''),af=S.attF||(d.attendees.length?'coming':'all');
     const shown=list.filter(m=>q?norm(m.name).includes(q):af==='coming'?d.attendees.includes(m.id):af==='yes'?(S.rsvps&&(S.rsvps[d.date]||{})[m.id]===true):true);
-    attend=`<section class="card"><div class="card-h"><h2>Attendance</h2><div class="row" style="gap:4px"><span class="muted small">${ppl.length} of ${list.length} coming</span><button class="ghost" data-act="all">All in</button><button class="ghost" data-act="none">Clear</button></div></div>
+    attend=`<section class="card"><div class="card-h"><h2>Attendance</h2><div class="row" style="gap:4px"><button class="ghost" data-act="all">All in</button><button class="ghost" data-act="none">Clear</button></div></div>
       ${rsvpSummary(d,list)}
       <div class="att-bar"><input id="att-q" data-input="attQ" value="${esc(S.attQ||'')}" placeholder="Find a player" autocomplete="off" aria-label="Find a player">
-        <div class="seg" role="group" aria-label="Show">${[['coming','Coming',ppl.length],['yes','Replied coming',list.filter(m=>(S.rsvps[d.date]||{})[m.id]===true).length],['all','All',list.length]].map(([k,l,n])=>`<button data-act="attF" data-v="${k}" aria-pressed="${!q&&af===k}">${l} <span class="muted">${n}</span></button>`).join('')}</div></div>
+        <div class="seg" role="group" aria-label="Show">${[['coming','Coming',ppl.length],['yes','Said yes',list.filter(m=>(S.rsvps[d.date]||{})[m.id]===true).length],['all','All',list.length]].map(([k,l,n])=>`<button data-act="attF" data-v="${k}" aria-pressed="${!q&&af===k}">${l} <span class="muted">${n}</span></button>`).join('')}</div></div>
       <div class="chips att">${shown.map(m=>{const rv=(S.rsvps[d.date]||{})[m.id];return `<button class="chip" data-act="toggle" data-id="${esc(m.id)}" aria-pressed="${d.attendees.includes(m.id)}">${av(m,24)}${rsMark(d.date,m.id)}${esc(m.name)}<span class="lvl">L${m.level||'?'}</span></button>`}).join('')}</div>
       ${shown.length?'':`<p class="small muted" style="margin:0">${q?'No player matches that name.':af==='coming'?'Nobody ticked yet. Pick All to choose players.':'Nobody here yet.'}</p>`}
       <details${S.paste?' open':''}><summary class="small">Paste names from a Telegram poll</summary>
@@ -177,15 +182,18 @@ function planHTML(){
     </section>`;
   }
 
-  let teams='';
-  if(ppl.length){
+  let teams;
+  const stationsTip=`<span class="muted small">${kind==='MPSH'?'MPSH usually runs 2 batting stations and 1 fielding.':'Field days run drills one after another.'}</span>`;
+  if(!ppl.length){
+    teams=`<section class="card"><div class="card-h"><h2>Teams</h2>${teamSeg}</div><p class="small muted" style="margin:0">Tick who's coming and the teams are made for you. ${stationsTip}</p></section>`;
+  }else{
     const overall=avg(ppl.map(m=>m.level||0));
-    teams=`<section class="card"><div class="card-h"><h2>Teams</h2><div class="row"><label class="check small"><input type="checkbox" id="f-eg" data-f="evenGender"${d.evenGender?' checked':''}><span>Even out genders</span></label><button data-act="balance">Balance teams</button></div></div>
+    teams=`<section class="card"><div class="card-h"><h2>Teams</h2>${teamSeg}</div><div class="row"><label class="check small"><input type="checkbox" id="f-eg" data-f="evenGender"${d.evenGender?' checked':''}><span>Even out genders</span></label><button data-act="balance">Balance teams</button></div>
       <div class="teams">${Array.from({length:d.numTeams},(_,t)=>{const r=teamRoster(d,t);const a=avg(r.map(m=>m.level||0));
-        return `<div class="team t${t}"><div class="team-h"><h3>Team ${TEAM[t]}</h3><span class="small muted">${r.length} players${gCount(r)}</span></div>
-        <div><div class="row small" style="justify-content:space-between"><span class="muted">Avg level</span><b style="font-family:var(--mono)">${r.length?a.toFixed(1):'–'}</b></div><div class="meter"><i style="width:${a/5*100}%"></i></div></div>
+        return `<div class="team t${t}"><div class="team-h"><h3>Team ${TEAM[t]}</h3><span class="small muted">${r.length} ${r.length===1?'player':'players'}${gCount(r)}</span></div>
+        <div><div class="row small" style="justify-content:space-between"><span class="muted">Avg level</span><b class="num">${r.length?a.toFixed(1):'–'}</b></div><div class="meter"><i style="width:${a/5*100}%"></i></div></div>
         <div class="plist">${r.map(m=>`<button data-act="move" data-id="${esc(m.id)}" title="Move to the next team"><span class="person" style="gap:8px">${av(m,22)}<span>${esc(m.name)} <span class="pos">${esc([m.gender,...(m.pos||[])].filter(Boolean).join(' '))}</span></span></span><span class="lvl">L${m.level||'?'}</span></button>`).join('')||'<span class="small muted">Nobody yet</span>'}</div></div>`}).join('')}</div>
-      <p class="small muted" style="margin:0">Squad average ${overall.toFixed(1)}${gCount(ppl)}. Tap a player to move them to the next team.</p>
+      <p class="small muted" style="margin:0">Squad average ${overall.toFixed(1)}${gCount(ppl)}. Tap a player to move them to the next team. ${stationsTip}</p>
     </section>`;
   }
 
@@ -220,8 +228,8 @@ function planHTML(){
     ${saved?`<button class="ghost danger" data-act="delsess">${S.confirm==='delsess'?'Tap again to delete':'Delete'}</button>`:''}
     <button data-act="copy">Copy for Telegram</button><button class="primary" data-act="save"${S.readOnly?' disabled':''}>Save plan</button></div>`;
 
-  const back=`<div class="plan-top"><button data-act="backCal">← Calendar</button><span class="muted small">${esc(pretty(d.date))}${saved?(d.published?' · members can see it':' · only excos can see it'):' · new plan'}</span></div>`;
-  return `${back}<div class="cols"><div class="stack">${cameHTML(d)}${session}${attend}${teams}</div><div class="stack">${timeline}</div></div>${gameHTML(d)}${actions}`;
+  const back=`<div class="plan-top"><button data-act="backCal">← Calendar</button>${saved?'':`<span class="muted small">${esc(pretty(d.date))} · new plan</span>`}</div>`;
+  return `${back}${summary}<div class="cols plan-cols"><div class="stack">${cameHTML(d)}${session}${attend}${teams}</div><div class="stack">${timeline}${gameHTML(d)}</div></div>${actions}`;
 }
 
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -278,10 +286,10 @@ function calHTML(){
   if(!sel)panel='';
   else if(x){const rv=S.rsvps[sel]||{};const yes=Object.values(rv).filter(v=>v===true).length,no=Object.values(rv).filter(v=>v===false).length,late=Object.values(S.rinfo[sel]||{}).filter(v=>v.status==='late'||v.status==='early').length;
     panel=`<section class="card"><div class="card-h"><h2>${esc(pretty(sel))}</h2>${x.published?'<span class="pill good">Members can see it</span>':'<span class="pill warn">Only excos</span>'}</div>
-      <div class="cal-sum"><span>${esc(venueLabel(x.venue))}</span><span>${fmt(toMin(x.start))}–${fmt(toMin(x.end))}</span>${sel<=sgToday()&&x.came?`<span>${x.came.length} came</span>`:`<span>${(x.attendees||[]).length} ticked as coming</span>`}${x.published?`<span>${yes} coming${late?` (${late} late or leaving early)`:''} · ${no} can't</span>`:''}</div>
+      <div class="cal-sum"><span>${esc(venueLabel(x.venue))}</span><span>${fmt(toMin(x.start))}–${fmt(toMin(x.end))}</span>${sel<=sgToday()&&x.came?`<span>${x.came.length} came</span>`:(x.published?'':`<span>${(x.attendees||[]).length} ticked as coming</span>`)}${x.published?`<span>${yes} coming${late?` (${late} late or leaving early)`:''} · ${no} can't</span>`:''}</div>
       <div class="row"><button class="primary" data-act="openPlan" data-date="${sel}">${sel<=sgToday()&&!x.came?'Mark who came':'View plan'}</button></div></section>`}
   else panel=`<section class="card"><h2>${esc(pretty(sel))}</h2><p class="muted" style="margin:0">No plan for this day yet.${(dow(sel)===3||dow(sel)===5)?'':' It isn\'t a usual training day.'}</p><div class="row"><button class="primary" data-act="openPlan" data-date="${sel}">Make a plan</button></div></section>`;
-  if(sel)panel+=eventPanelHTML(sel)+`<div class="row"><button data-act="evNew" data-date="${sel}">+ Add a tournament, friendly or social</button></div>`;
+  if(sel)panel=(!x&&eventsOn(sel).length?eventPanelHTML(sel)+panel:panel+eventPanelHTML(sel))+`<div class="row"><button data-act="evNew" data-date="${sel}">+ Add a tournament, friendly or social</button></div>`;
   if(S.ev)panel=eventFormHTML();
   const today2=sgToday();
   const up=[...Object.values(S.sessions).filter(v=>v.date>=today2).map(v=>({date:v.date,t:v.start||'',label:venueLabel(v.venue),pub:v.published})),
@@ -388,7 +396,7 @@ function excosHTML(){
   const linked=Object.entries(S.links).filter(([,tg])=>!ids.has(tg)).map(([mid,tg])=>({tg,m:S.members.find(m=>m.id===mid)})).filter(x=>x.m).sort((a,b)=>a.m.name.localeCompare(b.m.name));
   const own=isOwner();
   return `<section class="card"><h2>Excos</h2><p class="small muted" style="margin:0">Excos can open this planner. ${own?"Everyone's code is on their profile in the member view.":'Only the club owner can add or remove excos.'}</p>
-    <div class="list">${S.admins.map(a=>{const self=a.id===me||a.id===myEmail;const n=adminName(a);return `<div class="li"><div><div class="nm">${esc(n||'No name')}${self?' <span class="muted small">(you)</span>':''}</div><div class="small muted" style="font-family:var(--mono)">${esc(a.id)}</div></div>
+    <div class="list">${S.admins.map(a=>{const self=a.id===me||a.id===myEmail;const n=adminName(a);return `<div class="li"><div><div class="nm">${esc(n||'No name')}${self?' <span class="muted small">(you)</span>':''}</div><div class="small muted code">${esc(a.id)}</div></div>
       ${self||!own?'':`<button class="ghost danger" data-act="exDel" data-id="${esc(a.id)}">${S.confirm==='ex'+a.id?'Tap again':'Remove'}</button>`}</div>`}).join('')}</div>
     ${own?`<div class="g2"><label class="f">Their code<input id="ex-code" data-input="exCode" value="${esc(S.exCode)}" placeholder="tg:123456789" autocomplete="off" spellcheck="false"></label>
       <label class="f">Name (optional)<input id="ex-name" data-input="exName" value="${esc(S.exName)}" placeholder="e.g. Captain" autocomplete="off"></label></div>
@@ -410,7 +418,7 @@ function rsvpSummary(d,list){
   const missing=yes.filter(m=>!d.attendees.includes(m.id)).length;
   const notes=list.map(m=>({m,r:reply(d.date,m.id)})).filter(x=>x.r&&(x.r.status!=='yes'&&(x.r.reason||x.r.time||x.r.status!=='no')));
   const late=notes.filter(x=>x.r.status==='late').length,early=notes.filter(x=>x.r.status==='early').length;
-  return `<div class="row small"><span class="pill good">${yes.length} coming</span>${late?`<span class="pill warn">${late} late</span>`:''}${early?`<span class="pill warn">${early} leaving early</span>`:''}<span class="pill bad">${no.length} can't</span><span class="muted">${list.length-yes.length-no.length} no reply</span>${missing?`<button data-act="rsvpYes">Tick the ${missing} who are coming</button>`:''}</div>
+  return `<div class="row small"><span class="pill good">${yes.length} coming</span>${late?`<span class="pill warn">${late} late</span>`:''}${early?`<span class="pill warn">${early} leaving early</span>`:''}<span class="pill bad">${no.length} can't</span><span class="muted">${list.length-yes.length-no.length} no reply</span>${missing?`<button data-act="rsvpYes">Tick the ${missing} who said yes</button>`:''}</div>
     ${d.published&&list.length-yes.length-no.length?(()=>{const left=list.filter(m=>!(m.id in rv)).sort((a,b)=>a.name.localeCompare(b.name));
       return `<details><summary class="small">Who hasn't replied (${left.length})</summary><div class="chips">${left.map(m=>`<span class="chip">${av(m,22)}${esc(m.name)}</span>`).join('')}</div>
         <div class="row"><button class="ghost" data-act="copyAt" data-ids="${esc(left.map(m=>m.id).join(','))}">Copy their @usernames</button></div></details>`})():''}
@@ -443,14 +451,15 @@ function membersHTML(){
     <label class="f">Name<input id="mf-name" data-input="mf.name" value="${esc(f.name)}" placeholder="As shown in the Telegram group" autocomplete="off"></label>
     ${telegramEnabled?`<label class="f">Telegram @username<input id="mf-tg" data-input="mf.tg" value="${esc(f.tg)}" placeholder="@username" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="small muted" style="font-weight:400">When they log in with this Telegram, they're linked to this name automatically.</span></label>`:''}
     <div style="display:grid;gap:6px"><span class="eyebrow">Proficiency level</span>
-      <div class="seg" role="group" aria-label="Proficiency level" style="flex-wrap:wrap">${[1,2,3,4,5].map(l=>`<button data-act="mlevel" data-n="${l}" aria-pressed="${f.level===l}">${l} · ${LEVELS[l]}</button>`).join('')}</div></div>
+      <div class="seg seg-lvl" role="group" aria-label="Proficiency level">${[1,2,3,4,5].map(l=>`<button data-act="mlevel" data-n="${l}" aria-pressed="${f.level===l}"><b>${l}</b><span>${LEVELS[l]}</span></button>`).join('')}</div></div>
     <div style="display:grid;gap:6px"><span class="eyebrow">Gender</span>
-      <div class="seg" role="group" aria-label="Gender">${GENDER.map(([k,l])=>`<button data-act="mgender" data-g="${k}" aria-pressed="${f.gender===k}">${l}</button>`).join('')}</div></div>
+      <div class="seg" role="group" aria-label="Gender" style="justify-self:start">${GENDER.map(([k,l])=>`<button data-act="mgender" data-g="${k}" aria-pressed="${f.gender===k}">${l}</button>`).join('')}</div></div>
     <div style="display:grid;gap:6px"><span class="eyebrow">Positions</span>
       <div class="chips">${POS.map(([k,l])=>`<button class="chip" data-act="mpos" data-p="${k}" aria-pressed="${f.pos.includes(k)}">${l}</button>`).join('')}</div></div>
-    <div class="row"><button class="primary" data-act="msave"${S.readOnly?' disabled':''}>${f.id?'Save changes':'Add member'}</button>${f.id?`<button data-act="mcancel">Cancel</button><button class="ghost danger" data-act="mdel" data-id="${esc(f.id)}" style="margin-left:auto">${S.confirm==='m'+f.id?'Tap again to delete':'Delete member'}</button>`:''}</div>
+    <div class="row"><button class="primary" data-act="msave"${S.readOnly?' disabled':''}>${f.id?'Save changes':'Add member'}</button><button data-act="mcancel">Cancel</button>${f.id?`<button class="ghost danger" data-act="mdel" data-id="${esc(f.id)}" style="margin-left:auto">${S.confirm==='m'+f.id?'Tap again to delete':'Delete member'}</button>`:''}</div>
   </section>`;
-  const list=`<section class="card"><div class="card-h"><h2>Roster</h2><span class="small muted">${ms.length} members</span></div>${ms.length?`<div class="list">${ms.map(m=>`<div class="li"><div class="person">${av(m,38)}<div><div class="nm">${esc(m.name)}${m.tg?` <span class="muted small" style="font-weight:500">@${esc(m.tg)}</span>`:''}</div><div class="small muted">${S.links[m.id]?'<span class="pill good" style="padding:1px 7px;font-size:11px">Linked</span> ':''}${dots(m.level||0)} ${esc(LEVELS[m.level]||'')}${m.gender?' · '+esc((GENDER.find(x=>x[0]===m.gender)||[,''])[1]):''}${(m.pos||[]).length?' · '+esc(m.pos.map(p=>(POS.find(x=>x[0]===p)||[,p])[1]).join(', ')):''}</div></div></div>
+  const formOpen=S.mfOpen||!!f.id||!ms.length;
+  const list=`<section class="card"><div class="card-h"><h2>Roster</h2><div class="row"><span class="small muted">${ms.length} members</span>${formOpen?'':'<button class="primary" data-act="mnew">+ Add member</button>'}</div></div>${ms.length?`<div class="list">${ms.map(m=>`<div class="li"><div class="person">${av(m,38)}<div><div class="nm">${esc(m.name)}${m.tg?` <span class="muted small" style="font-weight:500">@${esc(m.tg)}</span>`:''}</div><div class="small muted">${S.links[m.id]?'<span class="pill good" style="padding:1px 7px;font-size:11px">Linked</span> ':''}${dots(m.level||0)} ${esc(LEVELS[m.level]||'')}${m.gender?' · '+esc((GENDER.find(x=>x[0]===m.gender)||[,''])[1]):''}${(m.pos||[]).length?' · '+esc(m.pos.map(p=>(POS.find(x=>x[0]===p)||[,p])[1]).join(', ')):''}</div></div></div>
       <div class="row"><button class="ghost" data-act="medit" data-id="${esc(m.id)}">Edit</button></div></div>`).join('')}</div>`
     :'<div class="empty">Your roster is empty. Add each player with a level from 1 (new) to 5 (standout) so teams can be balanced.</div>'}</section>`;
   const nouser=ms.filter(m=>!m.tg).length;
@@ -459,9 +468,17 @@ function membersHTML(){
     <details${S.tgPaste?' open':''}><summary class="small">Paste a list</summary><div style="display:grid;gap:8px">
       <textarea id="tg-paste" data-input="tgPaste" placeholder="One per line, e.g.&#10;Jane Tan @janetan&#10;Alex Lim - @alexl">${esc(S.tgPaste||'')}</textarea>
       <div class="row"><button data-act="tgPasteSave">Save usernames</button><span class="small muted">${esc(S.tgMsg||'')}</span></div></div></details></section>`;
-  const pins=ms.length?tgCard
-    :`<section class="card"><h2>Import roster</h2><p class="small muted" style="margin:0">Load the backup file with your members and drills to get started.</p><input type="file" id="import-file" accept="application/json,.json"></section>`;
-  return `${requestsHTML()}<div class="cols"><div class="stack">${form}${pins}${excosHTML()}${dataHTML()}</div><div class="stack">${summary}${statsHTML()}${list}</div></div>`;
+  S.tgCard=tgCard;
+  const imp=ms.length?'':`<section class="card"><h2>Import roster</h2><p class="small muted" style="margin:0">Load the backup file with your members and drills to get started.</p><input type="file" id="import-file" accept="application/json,.json"></section>`;
+  return `${requestsHTML()}<div class="cols wide-left"><div class="stack">${formOpen?form:''}${imp}${list}</div><div class="stack">${summary}${statsHTML()}</div></div>`;
+}
+
+// Club settings: tools you use a few times a term, kept away from the everyday Members tab.
+function clubHTML(){
+  membersHTML();
+  const ms=S.members;
+  const me=`<section class="card"><h2>Your account</h2><p class="small muted" style="margin:0">Signed in as an exco on this device.</p><div class="row"><a class="btnlink" href="index.html">Member view</a><button data-act="signout">Sign out</button></div></section>`;
+  return `<div class="cols"><div class="stack">${excosHTML()}${ms.length?S.tgCard:''}</div><div class="stack">${dataHTML()}${me}</div></div>`;
 }
 
 function drillsHTML(){
@@ -474,12 +491,12 @@ function drillsHTML(){
     <label class="check"><input type="checkbox" id="df-station" data-dchange="station"${f.station?' checked':''}><span>Runs as a station alongside other drills, with teams rotating through</span></label>
     <label class="check"><input type="checkbox" id="df-auto" data-dchange="auto"${f.auto?' checked':''}><span>Include when building a plan automatically</span></label>
     <label class="f">Notes<textarea id="df-notes" data-input="df.notes" placeholder="Equipment, setup, coaching points" style="min-height:60px">${esc(f.notes)}</textarea></label>
-    <div class="row"><button class="primary" data-act="dsave"${S.readOnly?' disabled':''}>${f.id?'Save changes':'Add drill'}</button>${f.id?'<button data-act="dcancel">Cancel</button>':''}</div>
+    <div class="row"><button class="primary" data-act="dsave"${S.readOnly?' disabled':''}>${f.id?'Save changes':'Add drill'}</button>${f.id?`<button data-act="dcancel">Cancel</button><button class="ghost danger" data-act="ddel" data-id="${esc(f.id)}" style="margin-left:auto">${S.confirm==='d'+f.id?'Tap again to delete':'Delete drill'}</button>`:''}</div>
   </section>`;
   const groups=CATS.map(([k,l])=>{const xs=S.drills.filter(x=>x.category===k).sort(byOrder);if(!xs.length)return '';
-    return `<div style="display:grid;gap:6px"><span class="eyebrow">${l}</span><div class="list">${xs.map(x=>`<div class="li"><div><div class="nm">${esc(x.name)} <span class="muted small" style="font-family:var(--mono)">${x.minutes} min</span></div>
+    return `<div style="display:grid;gap:6px"><span class="eyebrow">${l}</span><div class="list">${xs.map(x=>`<div class="li"><div><div class="nm">${esc(x.name)} <span class="muted small">· ${x.minutes} min</span></div>
       <div class="small muted">${esc((x.venues||[]).join(' + '))}${x.station?' · station':''}${x.auto?' · in auto plan':''}${x.notes?' · '+esc(x.notes):''}</div></div>
-      <div class="row"><button class="ghost" data-act="dedit" data-id="${esc(x.id)}">Edit</button><button class="ghost danger" data-act="ddel" data-id="${esc(x.id)}">${S.confirm==='d'+x.id?'Tap again':'Delete'}</button></div></div>`).join('')}</div></div>`}).join('');
+      <div class="row"><button class="ghost" data-act="dedit" data-id="${esc(x.id)}">Edit</button></div></div>`).join('')}</div></div>`}).join('');
   return `<div class="cols"><div class="stack">${form}</div><div class="stack"><section class="card"><h2>Drill library</h2>${S.drills.length?groups:'<div class="empty">No drills yet. Add the ones you run most, with their usual length, so plans can be built from them.</div>'}</section></div></div>`;
 }
 
@@ -740,7 +757,7 @@ const A={
     const b=S.draft.blocks;const tailIdx=b.findIndex(y=>y.category==='admin');const nb=drillBlock(x);if(tailIdx>=0)b.splice(tailIdx,0,nb);else b.push(nb);S.blocksEdited=true;markDirty()},
   addrot(){const b=S.draft.blocks;const nb={id:rid(),kind:'rotation',name:'Station rotation',per:20,stations:[]};const tailIdx=b.findIndex(y=>y.category==='admin');if(tailIdx>=0)b.splice(tailIdx,0,nb);else b.push(nb);S.blocksEdited=true;markDirty()},
   stdel({i,j}){S.draft.blocks[+i].stations.splice(+j,1);S.blocksEdited=true;markDirty()},
-  rebuild(){if(!armConfirm('rebuild'))return;S.draft.blocks=autoBlocks(S.draft);S.blocksEdited=false;markDirty()},
+  rebuild(){if(S.draft.blocks.length&&!armConfirm('rebuild'))return;S.draft.blocks=autoBlocks(S.draft);S.blocksEdited=false;markDirty()},
   open({date}){location.hash='plan/'+date},
   calPick({date}){S.calSel=date;S.calMonth=date.slice(0,7);S.ev=null;needMonth(S.calMonth)},
   evNew({date}){S.ev=newEvent(date);toForm()},
@@ -819,14 +836,16 @@ const A={
   mgender({g}){S.mf.gender=S.mf.gender===g?'':g},
   mpos({p}){const a=S.mf.pos;const i=a.indexOf(p);i>=0?a.splice(i,1):a.push(p)},
   medit({id}){const m=S.members.find(m=>m.id===id);if(m){S.mf={id:m.id,name:m.name,level:m.level||3,pos:[...(m.pos||[])],gender:m.gender||'',tg:m.tg?'@'+m.tg:''};scrollTo({top:0})}},
-  mcancel(){S.mf=newMemberForm()},
+  mcancel(){S.mf=newMemberForm();S.mfOpen=false},
+  mnew(){S.mf=newMemberForm();S.mfOpen=true;scrollTo({top:0});setTimeout(()=>document.getElementById('mf-name')?.focus({preventScroll:true}),0)},
+  details(){S.editDetails=!S.editDetails;if(S.editDetails)setTimeout(()=>document.getElementById('f-date')?.focus({preventScroll:true}),0)},
   async msave(){const f=S.mf;const name=f.name.trim();if(!name)return toast('Enter a name first.');
     if(S.members.some(m=>m.id!==f.id&&norm(m.name)===norm(name)))return toast(`${name} is already on the roster.`);
     const ref=f.id?S.db.doc('members/'+f.id):S.db.collection('members').doc();
     const old=f.id?S.members.find(m=>m.id===f.id):null;
     const tg=tgNorm(f.tg);if(tg&&!tgOk(tg))return toast("That doesn't look like a Telegram username.");
     const clash=tg&&S.members.find(m=>m.id!==f.id&&m.tg===tg);if(clash)return toast(`@${tg} is already on ${clash.name}.`);
-    if(await write(async()=>{await ref.set({name,level:f.level,pos:f.pos,gender:f.gender,active:old?.active??true,...(tg?{tg}:{})});await S.db.doc('roster/'+ref.id).set({name});await setTgIndex(ref.id,old?.tg,tg)},f.id?'Member updated':`${name} added`)){S.mf=newMemberForm();render()}},
+    if(await write(async()=>{await ref.set({name,level:f.level,pos:f.pos,gender:f.gender,active:old?.active??true,...(tg?{tg}:{})});await S.db.doc('roster/'+ref.id).set({name});await setTgIndex(ref.id,old?.tg,tg)},f.id?'Member updated':`${name} added`)){S.mf=newMemberForm();S.mfOpen=false;render()}},
   rsvpYes(){const d=S.draft,rv=S.rsvps[d.date]||{};S.members.forEach(m=>{if(rv[m.id]===true&&!d.attendees.includes(m.id)){d.attendees.push(m.id);d.teams[m.id]=smallestTeam(d)}});markDirty()},
   async signout(){await logOut();location.reload()},
   async mdel({id}){if(!armConfirm('m'+id))return;await write(()=>removeMembers([id]),'Member removed');if(S.mf.id===id)S.mf=newMemberForm();render()},
@@ -896,8 +915,9 @@ document.addEventListener('change',e=>{
   if(el.dataset.dchange){const k=el.dataset.dchange;S.df[k]=el.type==='checkbox'?el.checked:el.value;return}
 });
 
-function route(){const [v,date]=location.hash.slice(1).split('/');S.view=['plan','members','drills'].includes(v)?v:'plan';
-  S.planDate=S.view==='plan'&&/^\d{4}-\d{2}-\d{2}$/.test(date||'')?date:null;S.sel=null;S.confirm=null;
+function route(){const [v,date]=location.hash.slice(1).split('/');S.view=['plan','members','drills','club'].includes(v)?v:'plan';
+  const pd=S.view==='plan'&&/^\d{4}-\d{2}-\d{2}$/.test(date||'')?date:null;if(pd!==S.planDate)S.editDetails=false;
+  S.planDate=pd;S.sel=null;S.confirm=null;
   if(S.planDate){S.calSel=S.planDate;S.calMonth=S.planDate.slice(0,7);needMonth(S.planDate);syncDraft()}
   render();if(S.planDate)scrollTo({top:0})}
 const dataReady=()=>S.ready.m&&S.ready.d&&S.ready.s;

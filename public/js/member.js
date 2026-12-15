@@ -117,14 +117,16 @@ function installHTML(){
     ${installPrompt?`<div class="row"><button data-act="install">Add to home screen</button><span class="small muted">Opens like an app, no app store needed.</span></div>`
       :`<span class="small muted">In Safari, tap the Share button, then <b>Add to Home Screen</b>. It opens like an app.</span>`}</div>`;
 }
+const calBtn=k=>`<button class="ghost small cal-btn" data-act="ics" data-k="${esc(k)}" aria-label="Add to calendar">${ICON.cal}Calendar</button>`;
 function profileHTML(){
   const photo=M.me&&safePhoto(M.photos[M.me]);
   return `<section class="card"><h2>Your profile</h2>
     ${M.me?`<div class="prof">${meAv(64)}<div style="display:grid;gap:8px;min-width:0"><div class="nm">${esc(M.roster[M.me]||'')}</div>
       <div class="photo-btns"><label class="btnlink" style="background:var(--surface);color:var(--ink);border:1px solid var(--line2)">${photo?'Change photo':'Add a photo'}<input type="file" accept="image/*" data-photo></label>${photo?'<button class="ghost" data-act="photoRemove">Remove</button>':''}</div></div></div>
       ${M.photoErr?`<div class="banner bad">${esc(M.photoErr)}</div>`:''}`:''}
-    <div style="display:grid;gap:6px"><span class="eyebrow">Your code</span><div class="codebox"><code>${esc(M.uid||'')}</code><button data-act="copyCode">Copy</button></div>
-    <span class="small muted">${M.admin?"You're an exco, so you can open the coach view.":"Excos: send this code to the club owner so they can give you access to the planner."}</span></div>
+    ${(()=>{const box=`<div class="codebox"><code>${esc(M.uid||'')}</code><button data-act="copyCode">Copy</button></div>`;
+      return M.admin?`<div style="display:grid;gap:6px"><span class="eyebrow">Your code</span>${box}<span class="small muted">You're an exco, so you can open the coach view.</span></div>`
+        :`<details><summary class="small">Joining the exco?</summary><div style="display:grid;gap:6px;margin-top:8px"><span class="small muted">Send this code to the club owner so they can give you access to the planner.</span>${box}</div></details>`})()}
     ${installHTML()}
     <div class="row">${M.me?'<button class="ghost" data-act="switch">Not you? Unlink this name</button>':'<button class="ghost" data-act="logout">Log out</button>'}</div></section>`;
 }
@@ -163,7 +165,7 @@ function trainingHTML(x){
   return `<section class="card">
     <div class="tr"><div class="dtile" aria-hidden="true"><span class="dw">${esc(dpart(x.date,'weekday'))}</span><span class="dn">${esc(dpart(x.date,'day'))}</span><span class="dm">${esc(dpart(x.date,'month'))}</span></div>
       <div style="min-width:0"><div class="tr-title">${esc(whenLabel(x.date))}</div>
-      <div class="tr-meta"><a class="maplink" href="${esc(mapUrl(MAPQ[x.venue]||((VENUES[x.venue]||x.venue)+', Singapore')))}" target="_blank" rel="noopener">${ICON.pin}${esc(VENUES[x.venue]||x.venue)}</a><span>${ICON.clock}${fmt(start)}–${fmt(end)}pm</span></div></div>
+      <div class="tr-meta"><a class="maplink" href="${esc(mapUrl(MAPQ[x.venue]||((VENUES[x.venue]||x.venue)+', Singapore')))}" target="_blank" rel="noopener">${ICON.pin}${esc(VENUES[x.venue]||x.venue)}</a><span>${ICON.clock}<i class="nw">${fmt(start)}–${fmt(end)}pm</i></span></div></div>
       ${st?`<span class="pill ${st==='no'?'bad':st==='yes'?'good':'warn'}">${esc(STATUS[st])}</span>`:'<span class="pill">No reply yet</span>'}</div>
     ${changedHTML(x,v=>VENUES[v]||v)}
     ${shut?`<div class="mynote">Replies are closed for this training.${st?` You said: <b>${esc(STATUS[st])}</b>.`:''}</div>`:`<div class="rsvp" role="group" aria-label="Are you coming?">
@@ -172,11 +174,11 @@ function trainingHTML(x){
     </div>
     ${going?`<div class="rsvp2" role="group" aria-label="Coming for part of it?"><button data-act="rsvp" data-date="${x.date}" data-s="late" aria-pressed="${st==='late'}">Coming late</button><button data-act="rsvp" data-date="${x.date}" data-s="early" aria-pressed="${st==='early'}">Leaving early</button></div>`:''}
     ${f?replyFormHTML(x,f):mine&&(mine.reason||mine.time)&&st!=='yes'?`<div class="mynote">${esc(STATUS[st])}${mine.time?`, ${st==='late'?'arriving':'leaving'} ${fmt(toMin(mine.time))}`:''}${mine.reason?` · ${esc(mine.reason)}`:''} <button class="ghost" data-act="rsvp" data-date="${x.date}" data-s="${st}" style="padding:2px 8px;font-size:13px">Change</button></div>`:''}`}
-    <details${M.open[x.date]?' open':''} data-open="${x.date}"><summary><span class="going"><span class="av-stack">${yesSorted.slice(0,5).map(id=>avatar(M.roster[id],M.photos[id],28,id)).join('')}${yes.length>5?`<span class="av-more">+${yes.length-5}</span>`:''}</span><span>${yes.length} coming${late?` (${late} late or early)`:''} · ${no} can't</span></span></summary>
+    <div class="going-row"><details${M.open[x.date]?' open':''} data-open="${x.date}"><summary><span class="going"><span class="av-stack">${yesSorted.slice(0,5).map(id=>avatar(M.roster[id],M.photos[id],28,id)).join('')}${yes.length>5?`<span class="av-more">+${yes.length-5}</span>`:''}</span><span>${yes.length} coming${late?` (${late} late or early)`:''} · ${no} can't</span></span></summary>
       <div class="going-list">${yesSorted.map(id=>`<span class="chip">${avatar(M.roster[id],M.photos[id],24,id)}${esc(firstName(M.roster[id]))}${rv[id].status==='late'?' <span class="muted">· late</span>':rv[id].status==='early'?' <span class="muted">· leaves early</span>':''}</span>`).join('')||'<span class="muted small">Nobody yet</span>'}</div></details>
+    ${shut?'':calBtn('t'+x.date)}</div>
     ${teamBox}
     ${rows?`<details><summary>Training plan</summary><div>${rows}</div></details>`:''}
-    ${shut?'':`<div class="card-foot"><button class="ghost small" data-act="ics" data-k="t${esc(x.date)}">${ICON.cal}Add to calendar</button></div>`}
   </section>`;
 }
 
@@ -231,16 +233,16 @@ function eventHTML(e){
   return `<section class="card ev-card ev-${esc(e.type)}">
     <div class="tr"><div class="dtile" aria-hidden="true"><span class="dw">${esc(dpart(e.date,'weekday'))}</span><span class="dn">${esc(dpart(e.date,'day'))}</span><span class="dm">${esc(dpart(e.date,'month'))}</span></div>
       <div style="min-width:0"><span class="ev-tag ev-${esc(e.type)}">${esc(label)}</span><div class="tr-title" style="margin-top:4px">${esc(e.title||label)}</div>
-      <div class="tr-meta"><span>${ICON.clock}${esc(whenLabel(e.date))}, ${span(e.start,e.end)}</span>${e.venue?`<a class="maplink" href="${esc(mapUrl(e.venue+', Singapore'))}" target="_blank" rel="noopener">${ICON.pin}${esc(e.venue)}</a>`:''}${e.cost?`<span>${ICON.cost}${esc(e.cost)}</span>`:''}</div></div>
+      <div class="tr-meta">${e.venue?`<a class="maplink" href="${esc(mapUrl(e.venue+', Singapore'))}" target="_blank" rel="noopener">${ICON.pin}${esc(e.venue)}</a>`:''}<span>${ICON.clock}<span>${esc(whenLabel(e.date))}, <i class="nw">${span(e.start,e.end)}</i></span></span>${e.cost?`<span>${ICON.cost}${esc(e.cost)}</span>`:''}</div></div>
       ${mine===true?'<span class="pill good">Going</span>':mine===false?`<span class="pill bad">Can't go</span>`:'<span class="pill">No reply yet</span>'}</div>
     ${changedHTML(e,v=>v)}
     ${notes?`<div class="ev-notes">${notes}</div>`:''}
     ${shut?`<div class="mynote">Replies are closed for this event.</div>`:`<div class="rsvp" role="group" aria-label="Are you going?">
       <button class="y" data-act="evReply" data-id="${esc(e.id)}" data-g="1" aria-pressed="${mine===true}"${M.busy?' disabled':''}>${mine===true?'✓ ':''}I'm going</button>
       <button class="n" data-act="evReply" data-id="${esc(e.id)}" data-g="0" aria-pressed="${mine===false}"${M.busy?' disabled':''}>${mine===false?'✕ ':''}Can't make it</button></div>`}
-    <details${M.open['ev'+e.id]?' open':''} data-open="ev${esc(e.id)}"><summary><span class="going"><span class="av-stack">${yes.slice(0,5).map(id=>avatar(M.roster[id],M.photos[id],28,id)).join('')}${yes.length>5?`<span class="av-more">+${yes.length-5}</span>`:''}</span><span>${yes.length} going · ${no} can't</span></span></summary>
+    <div class="going-row"><details${M.open['ev'+e.id]?' open':''} data-open="ev${esc(e.id)}"><summary><span class="going"><span class="av-stack">${yes.slice(0,5).map(id=>avatar(M.roster[id],M.photos[id],28,id)).join('')}${yes.length>5?`<span class="av-more">+${yes.length-5}</span>`:''}</span><span>${yes.length} going · ${no} can't</span></span></summary>
       <div class="going-list">${yes.map(id=>`<span class="chip">${avatar(M.roster[id],M.photos[id],24,id)}${esc(firstName(M.roster[id]))}</span>`).join('')||'<span class="muted small">Nobody yet</span>'}</div></details>
-    ${shut?'':`<div class="card-foot"><button class="ghost small" data-act="ics" data-k="e${esc(e.id)}">${ICON.cal}Add to calendar</button></div>`}
+    ${shut?'':calBtn('e'+e.id)}</div>
   </section>`;
 }
 async function saveEventReply(id,going){
