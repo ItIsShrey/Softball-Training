@@ -370,3 +370,26 @@ test('coming late needs a time inside the training', async () => {
   assert.equal((await p.db())[`rsvps/${date}_m2`].status, 'late');
   await p.done();
 });
+
+test('changing the date with unsaved changes keeps them, and never drops them on a day that has a plan', async () => {
+  const p = await open('coach.html?as=coach');
+  const db0 = await p.db();
+  const planned = Object.keys(db0).filter(k => k.startsWith('sessions/')).map(k => k.slice(9)).sort();
+  const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  let free = today; for (let i = 1; i < 40; i++) { free = new Date(Date.now() + 8 * 3600e3 + i * 864e5).toISOString().slice(0, 10); if (!planned.includes(free)) break; }
+  const fri = Object.values(db0).find(v => v && v.venue === 'Kallang' && v.date > today).date;
+  await p.evaluate(d => { location.hash = 'plan/' + d; }, fri);
+  await p.waitForTimeout(400);
+  await p.selectOption('#f-venue', 'Jurong');
+  const other = planned.find(d => d !== fri && d > today);
+  await p.fill('#f-date', other); await p.dispatchEvent('#f-date', 'change'); await p.waitForTimeout(150);
+  assert.equal(await p.inputValue('#f-date'), fri, 'stays put when the other day has a plan');
+  assert.equal(await p.inputValue('#f-venue'), 'Jurong', 'changes kept');
+  await p.fill('#f-date', free); await p.dispatchEvent('#f-date', 'change'); await p.waitForTimeout(150);
+  assert.equal(await p.inputValue('#f-venue'), 'Jurong', 'changes carried to the empty day');
+  await tap(p, '[data-act="save"]');
+  const db = await p.db();
+  assert.equal(db['sessions/' + free].venue, 'Jurong');
+  assert.equal(db['sessions/' + fri].venue, 'Kallang', 'the original day is untouched');
+  await p.done();
+});

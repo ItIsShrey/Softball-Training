@@ -879,7 +879,13 @@ document.addEventListener('change',e=>{
   if(el.dataset.exPick){const tg=el.value;if(tg){const mid=Object.keys(S.links).find(k=>S.links[k]===tg);const m=S.members.find(m=>m.id===mid);S.exCode=tg;S.exName=m?m.name:''}render();return}
   if(el.dataset.f==='evenGender'){d.evenGender=el.checked;balanceTeams(d);markDirty();render();return}
   if(el.dataset.f){const k=el.dataset.f,v=el.value;if(!v)return;
-    if(k==='date'){history.replaceState(null,'','#plan/'+v);S.planDate=v;S.calSel=v;S.calMonth=v.slice(0,7);needMonth(v);S.draft=loadDraft(v)}
+    if(k==='date'){
+      // With unsaved changes, picking an empty day moves the plan there (save to keep it); picking a day that
+      // already has a plan would throw the changes away, so it asks to save first.
+      if(v===d.date)return;
+      if(S.dirty&&S.sessions[v]){el.value=d.date;toast('Save your changes first. That day already has a plan.');return}
+      history.replaceState(null,'','#plan/'+v);S.planDate=v;S.calSel=v;S.calMonth=v.slice(0,7);needMonth(v);
+      if(S.dirty&&!S.sessions[v]){d.date=v;delete d.announcedAt;delete d.came;delete d.changedFrom;delete d.changedAt;markDirty()}else S.draft=loadDraft(v)}
     else{d[k]=v;if(k==='venue'){const want=venueKind(v)==='MPSH'?3:2;if(!S.blocksEdited){d.numTeams=want;balanceTeams(d)}}
       if(!S.blocksEdited)d.blocks=autoBlocks(d);markDirty()}
     render();return}
