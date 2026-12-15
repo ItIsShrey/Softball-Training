@@ -51,9 +51,10 @@ function render(){
 const PHONE=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 let AL=null,alBusy=false,alTimer=0;
 async function alPrepare(){if(AL||alBusy)return;alBusy=true;
-  try{AL={...await startAppLogin(),until:0}}catch(e){AL=null}
+  // If the Worker can't be reached, stop and offer a retry rather than asking again on every redraw.
+  try{AL={...await startAppLogin(),until:0}}catch(e){AL={failed:true}}
   alBusy=false;if(M.status==='tglogin')render()}
-function alPoll(){clearTimeout(alTimer);if(!AL||!AL.until||M.status!=='tglogin')return;
+function alPoll(){clearTimeout(alTimer);if(!AL||AL.failed||!AL.until||M.status!=='tglogin')return;
   if(Date.now()>AL.until){AL=null;M.err='The login link timed out. Tap the button again.';render();alPrepare();return}
   alTimer=setTimeout(async()=>{if(!AL||M.status!=='tglogin')return;
     try{const u=await checkAppLogin(AL);if(u){AL=null;M.status='loading';render();await afterAuth(u);return}}
@@ -64,7 +65,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&AL&&AL.un
 function tgLoginHTML(){
   if(!AL)alPrepare();
   const waiting=AL&&AL.until;
-  const btn=AL?`<a class="btnlink tg-app" data-act="alGo" href="${esc(PHONE?AL.web:AL.app)}"${PHONE?'':' rel="noopener"'}>Open Telegram to log in</a>`:`<button class="primary tg-app" disabled>Getting ready…</button>`;
+  const btn=AL&&AL.failed?`<button class="primary tg-app" data-act="alRetry">Couldn't reach Telegram. Try again</button>`:AL?`<a class="btnlink tg-app" data-act="alGo" href="${esc(PHONE?AL.web:AL.app)}"${PHONE?'':' rel="noopener"'}>Open Telegram to log in</a>`:`<button class="primary tg-app" disabled>Getting ready…</button>`;
   return `<section class="card"><h2>${NEXT==='coach'?'Log in to the coach view':'Log in'}</h2>
     <p class="muted" style="margin:0">Everyone logs in with Telegram, members and excos alike.</p>
     <div class="row">${btn}</div>
@@ -269,6 +270,7 @@ function homeHTML(){
 
 const A={
   // Returns a promise so the click handler doesn't redraw the link while the browser is following it.
+  alRetry(){AL=null;alPrepare()},
   alGo(){if(AL){AL.until=Date.now()+9*60e3;M.err='';alPoll();setTimeout(render,400)}return Promise.resolve()},
   pick({id}){M.pick=id;M.err=''},
   unpick(){M.pick=null;M.err=''},
@@ -301,6 +303,8 @@ const A={
   async photoRemove(){M.photoErr='';try{await db.doc('photos/'+M.me).set({src:'',by:M.uid,at:new Date().toISOString()});M.photos[M.me]='';toast('Photo removed')}catch(e){M.photoErr="Couldn't remove it. Try again."}render()},
   rsSave(){const f=M.form;if(!f)return;const reason=String(f.reason||'').trim();
     if(!reason){M.err=f.status==='no'?'Let the excos know why you can no longer make it.':'Add a reason so the excos can plan around it.';return}
+    if(f.time&&f.status!=='no'){const x=M.sessions.find(v=>v.date===f.date)||{},from=x.start||'15:30',to=x.end||'18:00';
+      if(!(f.time>from&&f.time<to)){M.err=`Training runs ${fmt(toMin(from))}–${fmt(toMin(to))}. Pick a time in between.`;return}}
     return saveReply(f.date,f.status,f.time||'',reason)},
 };
 document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el||el.disabled)return;const r=A[el.dataset.act](el.dataset);if(!(r instanceof Promise))render()});
