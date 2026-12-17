@@ -37,19 +37,58 @@ input.big{font-size:18px;padding:12px 14px;min-height:50px}
 .tr-meta .nw{font-style:normal;white-space:nowrap}
 .tr-meta span span{display:inline}
 .tr-meta svg{width:15px;height:15px;flex:none;opacity:.8}
-.rsvp{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.rsvp button{padding:13px 10px;min-height:52px;font-size:16px;border-radius:14px;border-width:1.5px}
-.rsvp .y[aria-pressed="true"]{background:var(--good);border-color:var(--good);color:var(--on-status)}
-.rsvp .n[aria-pressed="true"]{background:var(--bad);border-color:var(--bad);color:var(--on-status)}
-.rsvp2{display:flex;gap:8px;flex-wrap:wrap}
-.rsvp2 button{flex:1;padding:8px 10px;font-size:14px;border-radius:12px}
-.rsvp2 button[aria-pressed="true"]{background:var(--warn-bg);border-color:var(--warn);color:var(--warn)}
+/* Replying: one joined control. The pressed choice fills with its colour, so your answer is obvious at a glance. */
+.rsvp{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:1.5px solid var(--line2);border-radius:14px;overflow:hidden;background:var(--raise)}
+.rsvp button{border:0;border-radius:0;background:transparent;min-height:52px;padding:10px 6px;font-size:15px;gap:6px}
+.rsvp button+button{border-left:1.5px solid var(--line2)}
+.rsvp button svg{width:17px;height:17px;flex:none}
+.rsvp .y{color:var(--good)}
+.rsvp .y[aria-pressed="true"]{background:var(--good);color:var(--on-status)}
+.rsvp .m[aria-pressed="true"]{background:var(--warn);color:var(--on-status)}
+.rsvp .n[aria-pressed="true"]{background:var(--bad);color:var(--on-status)}
+.rsvp button:hover{background:var(--sunk)}
+.rsvp button[aria-pressed="true"]:hover{filter:brightness(1.06)}
+@media (max-width:360px){.rsvp button{font-size:14px}}
+.rform .seg{justify-self:start}
 .rform{display:grid;gap:10px;padding:14px;border-radius:14px;background:var(--sunk);border:1px solid var(--line)}
 .rform .g{display:grid;grid-template-columns:130px minmax(0,1fr);gap:8px}
 .mynote{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--muted);padding:10px 12px;border-radius:12px;background:var(--sunk)}
-.going{display:flex;align-items:center;gap:10px}
+.going{display:flex;align-items:center;gap:10px;color:var(--ink);font-weight:500}
+.going b{font-weight:700}
+.turnout>summary{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px 6px}
+.turnout .tbar{grid-column:2;height:7px}
+/* The next training: a navy header across the top of the card. */
+.card.hero{padding-top:0;overflow:hidden;box-shadow:var(--shadow-lg);border-color:transparent}
+.hero-h{margin:0 -18px;padding:16px 18px;background:linear-gradient(180deg,var(--head),var(--head2));color:#fff;display:grid;gap:6px}
+.hero-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px}
+.hero-tag{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#e7d3a0}
+.hero-date{font-family:var(--display);font-weight:700;font-size:24px;line-height:1.15;margin:0}
+.hero-h .tr-meta{color:#e3e6f5}
+.hero-h .maplink{text-decoration-color:rgb(255 255 255 / .4)}
+.hero-h .cal-btn{color:#fff;font-size:13px;padding:6px 8px;gap:5px;min-height:36px}
+.hero-h .cal-btn:hover{background:rgb(255 255 255 / .12);color:#fff}
+.hero-h .cal-btn svg{width:15px;height:15px}
+.hero-sub{margin:0;color:#d9dcef;font-size:15px}
+@media (max-width:520px){.hero-h{margin:0 -15px;padding:16px 15px}}
+.tr-tag{display:block;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
+.tr .ev-tag{margin-bottom:4px}
+/* Later items you've replied to fold to one line. */
+.foldcard{padding:0}
+.foldcard>details>summary{padding:14px 18px;color:var(--ink);font-weight:inherit;font-size:inherit;margin:0}
+.foldcard>details>summary::before{display:none}
+.foldcard>details>summary .tr{width:100%}
+.foldcard .fold-body{display:grid;gap:14px;padding:0 18px 18px}
+.foldcard .dtile{width:52px;padding:5px 0 6px}
+.foldcard .dtile .dn{font-size:21px}
+@media (max-width:520px){.foldcard>details>summary{padding:12px 15px}.foldcard .fold-body{padding:0 15px 15px}}
+/* Log in */
+.steps{margin:0;padding:0;list-style:none;counter-reset:st;display:grid;gap:12px}
+.steps li{counter-increment:st;display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;align-items:start;font-size:14.5px;padding-top:2px}
+.steps li::before{content:counter(st);width:28px;height:28px;border-radius:50%;background:var(--tint);color:var(--field);font-weight:700;font-size:13px;display:grid;place-items:center;margin-top:-3px}
+a.tg-app,button.tg-app{background:#1877ae;border-color:#1877ae;color:#fff;max-width:none;border-radius:14px;gap:10px}
+a.tg-app:hover{background:#13689a;border-color:#13689a}
+.tg-app svg{width:21px;height:21px}
 .going summary{flex:1}
-@media (min-width:360px){.going>span:last-child{white-space:nowrap}}
 .going-row{display:flex;align-items:flex-start;gap:4px}
 .going-row>details{flex:1;min-width:0}
 .going-row .cal-btn{flex:none;margin-top:-8px;font-size:13px;padding:6px 8px;gap:5px}
