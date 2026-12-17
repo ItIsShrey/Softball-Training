@@ -50,6 +50,7 @@ function render(){
 // opens the bot with it, and the page checks every few seconds until they tap "Log me in" in Telegram.
 const PHONE=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 let AL=null,alBusy=false,alTimer=0;
+const TGICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M21 4 3 11l6 2 2 6 3-4 5 4z"/><path d="m9 13 8-6"/></svg>';
 async function alPrepare(){if(AL||alBusy)return;alBusy=true;
   // If the Worker can't be reached, stop and offer a retry rather than asking again on every redraw.
   try{AL={...await startAppLogin(),until:0}}catch(e){AL={failed:true}}
@@ -65,14 +66,17 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&AL&&AL.un
 function tgLoginHTML(){
   if(!AL)alPrepare();
   const waiting=AL&&AL.until;
-  const btn=AL&&AL.failed?`<button class="primary tg-app" data-act="alRetry">Couldn't reach Telegram. Try again</button>`:AL?`<a class="btnlink tg-app" data-act="alGo" href="${esc(PHONE?AL.web:AL.app)}"${PHONE?'':' rel="noopener"'}>Open Telegram to log in</a>`:`<button class="primary tg-app" disabled>Getting ready…</button>`;
-  return `<section class="card"><h2>${NEXT==='coach'?'Log in to the coach view':'Log in'}</h2>
-    <p class="muted" style="margin:0">Everyone logs in with Telegram, members and excos alike.</p>
+  const btn=AL&&AL.failed?`<button class="primary tg-app" data-act="alRetry">Couldn't reach Telegram. Try again</button>`:AL?`<a class="btnlink tg-app" data-act="alGo" href="${esc(PHONE?AL.web:AL.app)}"${PHONE?'':' rel="noopener"'}>${TGICON}Log in with Telegram</a>`:`<button class="primary tg-app" disabled>Getting ready…</button>`;
+  const steps=['Telegram opens a chat with the club bot.','Tap <b>Start</b>, then <b>Log me in</b>.','Come back here. You\'re in by yourself.'];
+  return `<section class="card login hero">
+    <div class="hero-h"><span class="hero-tag">${NEXT==='coach'?'Coach view':'Welcome'}</span><h1 class="hero-date">${NEXT==='coach'?'Log in to the planner':'Log in'}</h1>
+      <p class="hero-sub">Reply to trainings, see your team and position, all in one place.</p></div>
     <div class="row">${btn}</div>
     ${waiting?`<div class="banner">In Telegram, tap <b>Start</b>, then <b>✅ Log me in</b>. This page carries on by itself.${PHONE?'':` Telegram didn't open? <a href="${esc(AL.web)}" target="_blank" rel="noopener">Open it in the browser</a>.`}</div>`
-      :`<p class="small muted" style="margin:0">Opens the SMU Softball bot in your Telegram app.</p>`}
-    <details class="tg-alt"><summary class="small muted">Or log in with Telegram's login window</summary><div id="tg-login" style="min-height:48px;margin-top:8px"></div></details>
-    ${M.err?`<div class="banner bad">${esc(M.err)}</div>`:''}</section>`;
+      :`<ol class="steps">${steps.map(x=>`<li><span>${x}</span></li>`).join('')}</ol>`}
+    ${M.err?`<div class="banner bad">${esc(M.err)}</div>`:''}
+    <p class="small muted" style="margin:0;text-align:center">Only members of the club Telegram group can log in.</p>
+    <details class="tg-alt"><summary class="small muted">Telegram didn't open? Use the login window</summary><div id="tg-login" style="min-height:48px;margin-top:8px"></div></details></section>`;
 }
 async function onTelegram(user){
   M.status='loading';render();
@@ -131,12 +135,34 @@ function profileHTML(){
     <div class="row">${M.me?'<button class="ghost" data-act="switch">Not you? Unlink this name</button>':'<button class="ghost" data-act="logout">Log out</button>'}</div></section>`;
 }
 function myRsvp(date){const r=(M.rsvps[date]||{})[M.me];return r?{...r,...(M.notes[date]||{})}:null}
-function trainingHTML(x){
+const CHECK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+// Who's coming: faces, a bar (coming / can't / no reply yet) and the full list when opened. Nothing in gold at zero.
+function turnoutHTML(key,yes,no,label,chipNote){
+  const total=Object.keys(M.roster).length,none=Math.max(0,total-yes.length-no);
+  const pc=n=>total?Math.round(n*100/total):0;
+  const line=!yes.length&&!no?'<span class="muted">Nobody has replied yet</span>'
+    :`<span><b>${yes.length} ${label}</b>${chipNote.extra||''} · ${no} can't${none?` · ${none} haven't replied`:''}</span>`;
+  return `<details class="turnout"${M.open[key]?' open':''} data-open="${esc(key)}"><summary><span class="going">${yes.length?`<span class="av-stack">${yes.slice(0,5).map(id=>avatar(M.roster[id],M.photos[id],28,id)).join('')}${yes.length>5?`<span class="av-more">+${yes.length-5}</span>`:''}</span>`:''}${line}</span>${total&&(yes.length||no)?`<span class="tbar" aria-hidden="true"><i class="g" style="width:${pc(yes.length)}%"></i><i class="b" style="width:${pc(no)}%"></i></span>`:''}</summary>
+    <div class="going-list">${yes.map(id=>`<span class="chip">${avatar(M.roster[id],M.photos[id],24,id)}${esc(firstName(M.roster[id]))}${chipNote.of?chipNote.of(id):''}</span>`).join('')||'<span class="muted small">Nobody yet</span>'}</div></details>`;
+}
+// The top of a card: a big navy header for the next training, otherwise a date tile row.
+function headHTML({hero,date,tag,title,heroTitle,meta,pill,cal}){
+  if(hero)return `<div class="hero-h"><div class="hero-top"><span class="hero-tag">${tag}</span>${cal}</div>
+    <div class="hero-date">${heroTitle||esc(pretty(date))}</div><div class="tr-meta">${meta}</div></div>`;
+  return `<div class="tr"><div class="dtile" aria-hidden="true"><span class="dw">${esc(dpart(date,'weekday'))}</span><span class="dn">${esc(dpart(date,'day'))}</span><span class="dm">${esc(dpart(date,'month'))}</span></div>
+    <div style="min-width:0">${tag?`<span class="tr-tag">${tag}</span>`:''}<div class="tr-title">${title}</div><div class="tr-meta">${meta}</div></div>${pill}</div>`;
+}
+// Later trainings and events you've already replied to fold down to one line; tap to open them again.
+function cardHTML(cls,key,fold,head,body){
+  if(!fold)return `<section class="card ${cls}">${head}${body}</section>`;
+  return `<section class="card ${cls} foldcard"><details${M.open[key]?' open':''} data-open="${esc(key)}"><summary>${head}</summary><div class="fold-body">${body}</div></details></section>`;
+}
+function trainingHTML(x,hero){
   const start=toMin(x.start),end=toMin(x.end);
   const rv=M.rsvps[x.date]||{};const yes=Object.keys(rv).filter(id=>rv[id].going&&M.roster[id]);const no=Object.keys(rv).filter(id=>!rv[id].going).length;
   const late=yes.filter(id=>rv[id].status!=='yes').length;
   const yesSorted=[...yes].sort((a,b)=>firstName(M.roster[a]).localeCompare(firstName(M.roster[b])));
-  const mine=myRsvp(x.date),st=mine&&mine.status,going=!!(mine&&mine.going);
+  const mine=myRsvp(x.date),st=mine&&mine.status;
   const shut=closed(x.date);
   const f=!shut&&M.form&&M.form.date===x.date?M.form:null;
   const team=x.teamsVisible&&(x.attendees||[]).includes(M.me)?(x.teams||{})[M.me]:null;
@@ -162,31 +188,32 @@ function trainingHTML(x){
       if(team!=null){const n=b.stations.length;what+=`<div class="small muted">${b.stations.map((_,r)=>`${fmt(s+r*b.per)} ${esc(b.stations[(team+r)%n])}`).join('<br>')}</div>`}
       else what+=`<div class="small muted">${b.stations.map(esc).join(', ')}</div>`}
     return `<div class="plan-row"><span class="time">${fmt(s)}–${fmt(t)}</span><span>${what}</span></div>`}).join('');
-  return `<section class="card">
-    <div class="tr"><div class="dtile" aria-hidden="true"><span class="dw">${esc(dpart(x.date,'weekday'))}</span><span class="dn">${esc(dpart(x.date,'day'))}</span><span class="dm">${esc(dpart(x.date,'month'))}</span></div>
-      <div style="min-width:0"><div class="tr-title">${esc(whenLabel(x.date))}</div>
-      <div class="tr-meta"><a class="maplink" href="${esc(mapUrl(MAPQ[x.venue]||((VENUES[x.venue]||x.venue)+', Singapore')))}" target="_blank" rel="noopener">${ICON.pin}${esc(VENUES[x.venue]||x.venue)}</a><span>${ICON.clock}<i class="nw">${fmt(start)}–${fmt(end)}pm</i></span></div></div>
-      ${st?`<span class="pill ${st==='no'?'bad':st==='yes'?'good':'warn'}">${esc(STATUS[st])}</span>`:'<span class="pill">No reply yet</span>'}</div>
-    ${changedHTML(x,v=>VENUES[v]||v)}
-    ${shut?`<div class="mynote">Replies are closed for this training.${st?` You said: <b>${esc(STATUS[st])}</b>.`:''}</div>`:`<div class="rsvp" role="group" aria-label="Are you coming?">
-      <button class="y" data-act="rsvp" data-date="${x.date}" data-s="yes" aria-pressed="${going}">${going?'✓ ':''}I'm coming</button>
-      <button class="n" data-act="rsvp" data-date="${x.date}" data-s="no" aria-pressed="${st==='no'}">${st==='no'?'✕ ':''}Can't make it</button>
-    </div>
-    ${going?`<div class="rsvp2" role="group" aria-label="Coming for part of it?"><button data-act="rsvp" data-date="${x.date}" data-s="late" aria-pressed="${st==='late'}">Coming late</button><button data-act="rsvp" data-date="${x.date}" data-s="early" aria-pressed="${st==='early'}">Leaving early</button></div>`:''}
-    ${f?replyFormHTML(x,f):mine&&(mine.reason||mine.time)&&st!=='yes'?`<div class="mynote">${esc(STATUS[st])}${mine.time?`, ${st==='late'?'arriving':'leaving'} ${fmt(toMin(mine.time))}`:''}${mine.reason?` · ${esc(mine.reason)}`:''} <button class="ghost" data-act="rsvp" data-date="${x.date}" data-s="${st}" style="padding:2px 8px;font-size:13px">Change</button></div>`:''}`}
-    <div class="going-row"><details${M.open[x.date]?' open':''} data-open="${x.date}"><summary><span class="going"><span class="av-stack">${yesSorted.slice(0,5).map(id=>avatar(M.roster[id],M.photos[id],28,id)).join('')}${yes.length>5?`<span class="av-more">+${yes.length-5}</span>`:''}</span><span>${yes.length} coming${late?` (${late} late or early)`:''} · ${no} can't</span></span></summary>
-      <div class="going-list">${yesSorted.map(id=>`<span class="chip">${avatar(M.roster[id],M.photos[id],24,id)}${esc(firstName(M.roster[id]))}${rv[id].status==='late'?' <span class="muted">· late</span>':rv[id].status==='early'?' <span class="muted">· leaves early</span>':''}</span>`).join('')||'<span class="muted small">Nobody yet</span>'}</div></details>
-    ${shut?'':calBtn('t'+x.date)}</div>
-    ${teamBox}
-    ${rows?`<details><summary>Training plan</summary><div>${rows}</div></details>`:''}
-  </section>`;
+  const fold=!hero&&!!st&&!f&&!x.changedFrom,shutFold=fold&&!M.open['c'+x.date];
+  const place=esc(VENUES[x.venue]||x.venue);
+  // A folded card's header is the tap target that opens it, so it holds no link until it's open.
+  const meta=`${shutFold?`<span>${ICON.pin}${place}</span>`:`<a class="maplink" href="${esc(mapUrl(MAPQ[x.venue]||((VENUES[x.venue]||x.venue)+', Singapore')))}" target="_blank" rel="noopener">${ICON.pin}${place}</a>`}<span>${ICON.clock}<i class="nw">${fmt(start)}–${fmt(end)}pm</i></span>`;
+  const pill=st?`<span class="pill ${st==='no'?'bad':st==='yes'?'good':'warn'}">${esc(STATUS[st])}</span>`:'<span class="pill">No reply yet</span>';
+  const head=headHTML({hero,date:x.date,tag:hero?'Training · '+esc(whenLabel(x.date)):'Training',title:esc(whenLabel(x.date)),meta,pill,cal:shut?'':calBtn('t'+x.date)});
+  const le=st==='late'||st==='early';
+  const reply=shut?`<div class="mynote">Replies are closed for this training.${st?` You said: <b>${esc(STATUS[st])}</b>.`:''}</div>`
+    :`<div class="rsvp r3" role="group" aria-label="Are you coming?">
+      <button class="y" data-act="rsvp" data-date="${x.date}" data-s="yes" aria-pressed="${st==='yes'}">${st==='yes'?CHECK:''}Coming</button>
+      <button class="m" data-act="rsvp" data-date="${x.date}" data-s="${st==='early'?'early':'late'}" aria-pressed="${le}">${st==='late'?'Coming late':st==='early'?'Leaving early':'Late / early'}</button>
+      <button class="n" data-act="rsvp" data-date="${x.date}" data-s="no" aria-pressed="${st==='no'}">Can't</button></div>
+    ${f?replyFormHTML(x,f):mine&&(mine.reason||mine.time)&&st!=='yes'?`<div class="mynote">${esc(STATUS[st])}${mine.time?`, ${st==='late'?'arriving':'leaving'} ${fmt(toMin(mine.time))}`:''}${mine.reason?` · ${esc(mine.reason)}`:''} <button class="ghost" data-act="rsvp" data-date="${x.date}" data-s="${st}" style="padding:2px 8px;font-size:13px">Change</button></div>`:''}`;
+  const body=`${changedHTML(x,v=>VENUES[v]||v)}${teamBox}${reply}
+    ${turnoutHTML(x.date,yesSorted,no,'coming',{extra:late?` (${late} late or early)`:'',of:id=>rv[id].status==='late'?' <span class="muted">· late</span>':rv[id].status==='early'?' <span class="muted">· leaves early</span>':''})}
+    ${!hero&&!shut?`<div class="card-foot">${calBtn('t'+x.date)}</div>`:''}
+    ${rows?`<details><summary>Training plan</summary><div>${rows}</div></details>`:''}`;
+  return cardHTML(hero?'hero':'','c'+x.date,fold,head,body);
 }
 
 const STATUS={yes:'Coming',late:'Coming late',early:'Leaving early',no:"Can't make it"};
 // Asks for a reason when coming late, leaving early, or changing a yes to a no.
 function replyFormHTML(x,f){
-  const q=f.status==='late'?'Coming late':f.status==='early'?'Leaving early':'Changing to a no';
-  return `<div class="rform"><b>${q}</b>
+  const top=f.status==='no'?'<b>Changing to a no</b>'
+    :`<div class="seg" role="group" aria-label="Coming late or leaving early?"><button data-act="rsvp" data-date="${x.date}" data-s="late" aria-pressed="${f.status==='late'}">Coming late</button><button data-act="rsvp" data-date="${x.date}" data-s="early" aria-pressed="${f.status==='early'}">Leaving early</button></div>`;
+  return `<div class="rform">${top}
     <div class="g">${f.status==='no'?'':`<label class="f">${f.status==='late'?'Arriving at':'Leaving at'}<input type="time" id="rf-time" data-input="form.time" value="${esc(f.time||'')}" step="300"></label>`}
       <label class="f" style="${f.status==='no'?'grid-column:1/-1':''}">Reason<input id="rf-reason" data-input="form.reason" value="${esc(f.reason||'')}" maxlength="200" placeholder="${f.status==='no'?'e.g. fell sick':'e.g. class until 4'}" autocomplete="off"></label></div>
     ${M.err?`<div class="banner bad">${esc(M.err)}</div>`:''}
@@ -225,25 +252,25 @@ function icsFile(k){
 const EVLABEL={tournament:'Tournament',friendly:'Friendly',social:'Social'};
 const evEnds=e=>Date.parse(e.date+'T'+(e.end||'23:59')+':00+08:00')+(e.end&&e.start&&e.end<=e.start?864e5:0);
 const evOver=e=>Date.now()>=evEnds(e);
-function eventHTML(e){
+function eventHTML(e,hero){
   const rv=M.evReplies[e.id]||{};const yes=Object.keys(rv).filter(id=>rv[id]===true&&M.roster[id]).sort((a,b)=>firstName(M.roster[a]).localeCompare(firstName(M.roster[b])));
   const no=Object.keys(rv).filter(id=>rv[id]===false).length;
   const mine=rv[M.me],shut=evOver(e),label=EVLABEL[e.type]||'Event';
   const notes=e.notes?esc(e.notes).replace(/\n/g,'<br>'):'';
-  return `<section class="card ev-card ev-${esc(e.type)}">
-    <div class="tr"><div class="dtile" aria-hidden="true"><span class="dw">${esc(dpart(e.date,'weekday'))}</span><span class="dn">${esc(dpart(e.date,'day'))}</span><span class="dm">${esc(dpart(e.date,'month'))}</span></div>
-      <div style="min-width:0"><span class="ev-tag ev-${esc(e.type)}">${esc(label)}</span><div class="tr-title" style="margin-top:4px">${esc(e.title||label)}</div>
-      <div class="tr-meta">${e.venue?`<a class="maplink" href="${esc(mapUrl(e.venue+', Singapore'))}" target="_blank" rel="noopener">${ICON.pin}${esc(e.venue)}</a>`:''}<span>${ICON.clock}<span>${esc(whenLabel(e.date))}, <i class="nw">${span(e.start,e.end)}</i></span></span>${e.cost?`<span>${ICON.cost}${esc(e.cost)}</span>`:''}</div></div>
-      ${mine===true?'<span class="pill good">Going</span>':mine===false?`<span class="pill bad">Can't go</span>`:'<span class="pill">No reply yet</span>'}</div>
-    ${changedHTML(e,v=>v)}
+  // The date tile already shows the day, so the time line only says "Tomorrow" or "Today" when it helps.
+  const wl=whenLabel(e.date),soon=wl==='Today'||wl==='Tomorrow';
+  const fold=!hero&&mine!=null&&!e.changedFrom,shutFold=fold&&!M.open['ce'+e.id];
+  const meta=`${e.venue?shutFold?`<span>${ICON.pin}${esc(e.venue)}</span>`:`<a class="maplink" href="${esc(mapUrl(e.venue+', Singapore'))}" target="_blank" rel="noopener">${ICON.pin}${esc(e.venue)}</a>`:''}<span>${ICON.clock}<span>${soon&&!hero?esc(wl)+', ':''}<i class="nw">${span(e.start,e.end)}</i></span></span>${e.cost?`<span>${ICON.cost}${esc(e.cost)}</span>`:''}`;
+  const pill=mine===true?'<span class="pill good">Going</span>':mine===false?`<span class="pill bad">Can't go</span>`:'<span class="pill">No reply yet</span>';
+  const head=headHTML({hero,date:e.date,tag:hero?esc(label)+' · '+esc(pretty(e.date)):`<span class="ev-tag ev-${esc(e.type)}">${esc(label)}</span>`,title:esc(e.title||label),heroTitle:esc(e.title||label),meta,pill,cal:shut?'':calBtn('e'+e.id)});
+  const body=`${changedHTML(e,v=>v)}
     ${notes?`<div class="ev-notes">${notes}</div>`:''}
     ${shut?`<div class="mynote">Replies are closed for this event.</div>`:`<div class="rsvp" role="group" aria-label="Are you going?">
-      <button class="y" data-act="evReply" data-id="${esc(e.id)}" data-g="1" aria-pressed="${mine===true}"${M.busy?' disabled':''}>${mine===true?'✓ ':''}I'm going</button>
-      <button class="n" data-act="evReply" data-id="${esc(e.id)}" data-g="0" aria-pressed="${mine===false}"${M.busy?' disabled':''}>${mine===false?'✕ ':''}Can't make it</button></div>`}
-    <div class="going-row"><details${M.open['ev'+e.id]?' open':''} data-open="ev${esc(e.id)}"><summary><span class="going"><span class="av-stack">${yes.slice(0,5).map(id=>avatar(M.roster[id],M.photos[id],28,id)).join('')}${yes.length>5?`<span class="av-more">+${yes.length-5}</span>`:''}</span><span>${yes.length} going · ${no} can't</span></span></summary>
-      <div class="going-list">${yes.map(id=>`<span class="chip">${avatar(M.roster[id],M.photos[id],24,id)}${esc(firstName(M.roster[id]))}</span>`).join('')||'<span class="muted small">Nobody yet</span>'}</div></details>
-    ${shut?'':calBtn('e'+e.id)}</div>
-  </section>`;
+      <button class="y" data-act="evReply" data-id="${esc(e.id)}" data-g="1" aria-pressed="${mine===true}"${M.busy?' disabled':''}>${mine===true?CHECK:''}Going</button>
+      <button class="n" data-act="evReply" data-id="${esc(e.id)}" data-g="0" aria-pressed="${mine===false}"${M.busy?' disabled':''}>Can't</button></div>`}
+    ${turnoutHTML('ev'+e.id,yes,no,'going',{})}
+    ${!hero&&!shut?`<div class="card-foot">${calBtn('e'+e.id)}</div>`:''}`;
+  return cardHTML(`ev-card ev-${esc(e.type)}${hero?' hero':''}`,'ce'+e.id,fold,head,body);
 }
 async function saveEventReply(id,going){
   const e=M.events.find(x=>x.id===id);if(!e||evOver(e))return;
@@ -261,13 +288,15 @@ function homeHTML(){
   const today=sgToday();
   const up=M.sessions.filter(x=>x.date>=today).sort((a,b)=>a.date.localeCompare(b.date));
   const evs=M.events.filter(e=>e.date>=today&&!evOver(e));
-  const items=[...up.map(x=>({k:x.date+' '+(x.start||'15:30'),html:()=>trainingHTML(x)})),...evs.map(e=>({k:e.date+' '+(e.start||''),html:()=>eventHTML(e)}))].sort((a,b)=>a.k.localeCompare(b.k));
+  const items=[...up.map(x=>({k:x.date+' '+(x.start||'15:30'),html:h=>trainingHTML(x,h)})),...evs.map(e=>({k:e.date+' '+(e.start||''),html:h=>eventHTML(e,h)}))].sort((a,b)=>a.k.localeCompare(b.k));
+  // How many open trainings and events are still waiting for this member's reply.
+  const need=up.filter(x=>!closed(x.date)&&!myRsvp(x.date)).length+evs.filter(e=>(M.evReplies[e.id]||{})[M.me]==null).length;
   const sub=[up.length?`${up.length} training${up.length>1?'s':''}`:'',evs.length?`${evs.length} event${evs.length>1?'s':''}`:''].filter(Boolean).join(' and ');
-  const bar=`<div class="hello">${M.me?`<button class="avbtn" data-act="profile" aria-label="Your profile">${meAv(44)}</button>`:''}<div><div class="hi">Hi${M.me?` ${esc(firstName(M.roster[M.me]||''))}`:''}</div><div class="small muted">${sub?sub+' coming up':'Nothing posted yet'}</div></div><div class="row">${M.admin?'<a class="btnlink" href="coach.html">Coach view</a>':''}<button class="ghost" data-act="profile" aria-expanded="${M.showProfile}">${M.showProfile?'Close':'Profile'}</button></div></div>${M.showProfile?profileHTML():''}`;
+  const bar=`<div class="hello">${M.me?`<button class="avbtn" data-act="profile" aria-label="Your profile">${meAv(44)}</button>`:''}<div><div class="hi">Hi${M.me?` ${esc(firstName(M.roster[M.me]||''))}`:''}</div><div class="small muted">${!sub?'Nothing posted yet':need?`${need} ${need>1?'replies':'reply'} needed`:"You've replied to everything"}</div></div><div class="row">${M.admin?'<a class="btnlink" href="coach.html">Coach view</a>':''}<button class="ghost" data-act="profile" aria-expanded="${M.showProfile}">${M.showProfile?'Close':'Profile'}</button></div></div>${M.showProfile?profileHTML():''}`;
   if(M.me&&!M.gotSessions)return LOADER;
   if(!M.me)return bar+`<section class="card"><h2>Link your name</h2><p class="muted" style="margin:0">To reply to trainings, find your name and an exco will confirm it. You only do this once.</p><div class="row"><button class="primary" data-act="tolink">Find my name</button></div></section>`;
   return `${bar}
-    ${items.length?items.map(i=>i.html()).join(''):`<section class="card"><h2>Nothing posted yet</h2><p class="muted" style="margin:0">When the excos post the next training or event, it'll show here and you can reply.</p></section>`}`;
+    ${items.length?items.map((i,n)=>i.html(n===0)).join(''):`<section class="card"><h2>Nothing posted yet</h2><p class="muted" style="margin:0">When the excos post the next training or event, it'll show here and you can reply.</p></section>`}`;
 }
 
 const A={
@@ -317,7 +346,9 @@ document.addEventListener('change',async e=>{if(!e.target.matches('[data-photo]'
   render()});
 document.addEventListener('input',e=>{const k=e.target.dataset.input;if(!k)return;const [a,b]=k.split('.');if(b){if(M[a])M[a][b]=e.target.value}else M[k]=e.target.value;if(k==='q')render()});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='q'){const first=document.querySelector('.who button');if(first)first.click()}});
-document.addEventListener('toggle',e=>{const d=e.target.dataset&&e.target.dataset.open;if(d)M.open[d]=e.target.open},true);
+document.addEventListener('toggle',e=>{const d=e.target.dataset&&e.target.dataset.open;if(!d||M.open[d]===e.target.open)return;M.open[d]=e.target.open;
+  // Opening a folded card turns its place back into a Maps link.
+  if(/^c/.test(d))render()},true);
 
 async function saveReply(date,status,time,reason){
   const cur=myRsvp(date);

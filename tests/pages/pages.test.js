@@ -79,6 +79,10 @@ test('member replies to an event', async () => {
   const p = await open('index.html?as=member');
   await tap(p, '[data-act="evReply"][data-id="e1"][data-g="1"]');
   assert.equal((await p.db())['eventReplies/e1_m2'].going, true);
+  // Once replied, a later event folds down to one line showing the answer; tapping it opens it again.
+  assert.match(await p.textContent('[data-open="cee1"] > summary'), /Going/);
+  assert.ok(!(await p.isVisible('[data-act="evReply"][data-id="e1"][data-g="0"]')), 'folded after replying');
+  await tap(p, '[data-open="cee1"] > summary');
   await tap(p, '[data-act="evReply"][data-id="e1"][data-g="0"]');
   assert.equal((await p.db())['eventReplies/e1_m2'].going, false);
   await p.done();
@@ -429,5 +433,45 @@ test('on a phone the plan editor hides the tab bar, and a station rotation keeps
   await p.evaluate(() => { location.hash = 'plan'; });
   await p.waitForTimeout(300);
   assert.equal(await p.isVisible('nav.tabs'), true, 'tab bar back on the calendar');
+  await p.done();
+});
+
+test('member reply: one 3-way choice, and late or early can be switched inside the form', async () => {
+  const p = await open('index.html?as=member');
+  const date = await p.getAttribute('.hero [data-act="rsvp"][data-s="yes"]', 'data-date');
+  assert.match(await p.textContent('.hero .hero-tag'), /Training/);
+  await tap(p, `.hero .rsvp [data-s="late"]`);
+  await tap(p, '.rform [data-s="early"]');
+  assert.equal(await p.getAttribute('.rform [data-s="early"]', 'aria-pressed'), 'true');
+  await p.fill('#rf-time', '17:00');
+  await p.fill('#rf-reason', 'Exam prep');
+  await tap(p, '[data-act="rsSave"]');
+  assert.equal((await p.db())[`rsvps/${date}_m2`].status, 'early');
+  assert.equal(await p.getAttribute('.hero .rsvp .m', 'aria-pressed'), 'true', 'the middle choice stays filled');
+  assert.match(await p.textContent('.hero .rsvp .m'), /Leaving early/);
+  await p.done();
+});
+
+test('coach: clearer attendance filters, the exco picker and drills behind a button', async () => {
+  const p = await open('coach.html?as=coach', { width: 1280 });
+  const date = await p.evaluate(() => Object.values(window.__D).find(v => v && v.venue && v.published && v.date > new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)).date);
+  await p.evaluate(d => { location.hash = 'plan/' + d; }, date);
+  await p.waitForTimeout(400);
+  const seg = await p.textContent('[data-act="attF"][data-v="coming"]') + await p.textContent('[data-act="attF"][data-v="yes"]') + await p.textContent('[data-act="attF"][data-v="all"]');
+  assert.match(seg, /Ticked.*Replied yes.*Everyone/s);
+  await p.evaluate(() => { location.hash = 'club'; });
+  await p.waitForTimeout(300);
+  await p.selectOption('#ex-pick', 'tg:222');
+  await p.waitForTimeout(150);
+  await tap(p, '[data-act="exAdd"]');
+  assert.ok((await p.db())['admins/tg:222'], 'a logged-in member was picked and made an exco');
+  await p.evaluate(() => { location.hash = 'drills'; });
+  await p.waitForTimeout(300);
+  assert.equal(await p.$('#df-name'), null, 'the drill form is closed until asked for');
+  await tap(p, '[data-act="dnew"]');
+  await p.fill('#df-name', 'Bunting ladder');
+  await tap(p, '[data-act="dsave"]');
+  assert.ok(Object.values(await p.db()).some(v => v && v.name === 'Bunting ladder'), 'drill added');
+  assert.equal(await p.$('#df-name'), null, 'the form closes after saving');
   await p.done();
 });

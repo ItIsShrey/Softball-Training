@@ -148,8 +148,8 @@ function planHTML(){
   const details=!saved||S.editDetails;
   const venueLabel=(VENUES.find(v=>v.id===d.venue)||{label:d.venue}).label;
   const summary=details?'':`<section class="card sess-sum"><div class="sum-main"><h2>${esc(pretty(d.date))}</h2><span class="muted">${esc(venueLabel)} · ${esc(span(d.start,d.end))}</span>
-      <span class="pill ${d.published?'good':''}">${d.published?'Members can see it':'Only excos can see it'}</span></div>
-      <div class="sum-act"><button data-act="details" id="sum-edit">Edit details</button></div>${postHTML(d)}</section>`;
+      <span class="pill ${d.published?'good':''}">${d.published?'Posted':'Draft'}</span></div>
+      <div class="sum-act"><button data-act="details" id="sum-edit">Edit details</button>${postBtn(d)}</div>${telegramEnabled?`<span class="small muted post-note">${postNote(d)}</span>`:''}</section>`;
   const session=!details?'':`<section class="card"><div class="card-h"><h2>Session</h2>${saved?'<button class="ghost" data-act="details">Done</button>':`<span class="muted small">${esc(pretty(d.date))}</span>`}</div>
     <div class="g2">
       <label class="f">Date<input type="date" id="f-date" data-f="date" value="${esc(d.date)}"></label>
@@ -172,9 +172,9 @@ function planHTML(){
     attend=`<section class="card"><div class="card-h"><h2>Attendance</h2><div class="row" style="gap:4px"><button class="ghost" data-act="all">All in</button><button class="ghost" data-act="none">Clear</button></div></div>
       ${rsvpSummary(d,list)}
       <div class="att-bar"><input id="att-q" data-input="attQ" value="${esc(S.attQ||'')}" placeholder="Find a player" autocomplete="off" aria-label="Find a player">
-        <div class="seg" role="group" aria-label="Show">${[['coming','Coming',ppl.length],['yes','Said yes',list.filter(m=>(S.rsvps[d.date]||{})[m.id]===true).length],['all','All',list.length]].map(([k,l,n])=>`<button data-act="attF" data-v="${k}" aria-pressed="${!q&&af===k}">${l} <span class="muted">${n}</span></button>`).join('')}</div></div>
+        <div class="seg" role="group" aria-label="Show">${[['coming','Ticked',ppl.length],['yes','Replied yes',list.filter(m=>(S.rsvps[d.date]||{})[m.id]===true).length],['all','Everyone',list.length]].map(([k,l,n])=>`<button data-act="attF" data-v="${k}" aria-pressed="${!q&&af===k}">${l} <span class="muted">${n}</span></button>`).join('')}</div></div>
       <div class="chips att">${shown.map(m=>{const rv=(S.rsvps[d.date]||{})[m.id];return `<button class="chip" data-act="toggle" data-id="${esc(m.id)}" aria-pressed="${d.attendees.includes(m.id)}">${av(m,24)}${rsMark(d.date,m.id)}${esc(m.name)}<span class="lvl">L${m.level||'?'}</span></button>`}).join('')}</div>
-      ${shown.length?'':`<p class="small muted" style="margin:0">${q?'No player matches that name.':af==='coming'?'Nobody ticked yet. Pick All to choose players.':'Nobody here yet.'}</p>`}
+      ${shown.length?'':`<p class="small muted" style="margin:0">${q?'No player matches that name.':af==='coming'?'Nobody ticked yet. Pick Everyone to choose players.':'Nobody here yet.'}</p>`}
       <details${S.paste?' open':''}><summary class="small">Paste names from a Telegram poll</summary>
         <div style="display:grid;gap:8px"><textarea id="paste" data-input="paste" placeholder="One name per line, as they appear in the poll voters list">${esc(S.paste)}</textarea>
         <div class="row"><button data-act="paste">Mark these present</button><span class="small muted">${esc(S.pasteMsg)}</span></div></div>
@@ -220,7 +220,7 @@ function planHTML(){
   const timeline=`<section class="card"><div class="card-h"><h2>Timeline</h2>${budget}</div>${warn}
     ${d.blocks.length?`<div class="tl">${rows}</div>`:`<div class="empty">${S.drills.length?'No blocks yet. Build one from your usual drills or add drills below.':'Add your drills in the Drills tab, then build the plan from them.'}${S.drills.length?'':'<a href="#drills">Add drills</a>'}</div>`}
     <div class="addbar"><select id="add-drill" aria-label="Drill to add"><option value="">Add a drill…</option>${addOpts.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} · ${x.minutes} min</option>`).join('')}</select><button data-act="add">Add</button><button data-act="addrot">Add rotation</button></div>
-    <div class="row"><button data-act="rebuild">${S.confirm==='rebuild'?'Tap again to replace the timeline':'Rebuild from usual drills'}</button></div>
+    <div class="row">${d.blocks.length?`<button data-act="rebuild">${S.confirm==='rebuild'?'Tap again to replace the timeline':'Rebuild from usual drills'}</button>`:'<button class="hi" data-act="rebuild">Build from usual drills</button><span class="small muted">Fills the timeline with your usual drills for this venue.</span>'}</div>
   </section>`;
 
 
@@ -269,6 +269,10 @@ function eventFormHTML(){
     <div class="row"><button class="primary" data-act="evSave"${S.readOnly?' disabled':''}>${f.id?'Save changes':'Add event'}</button>${f.id?`<button class="ghost danger" data-act="evDel" style="margin-left:auto">${S.confirm==='ev'+f.id?'Tap again to delete':'Delete event'}</button>`:''}</div>
   </section>`;
 }
+const CHEV={l:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>',r:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>'};
+const activeCount=()=>S.members.filter(m=>m.active!==false).length;
+// Green for yes, red for can't, grey for no reply yet, out of the active roster.
+function turnoutBar(yes,no){const t=Math.max(activeCount(),yes+no,1),pc=n=>Math.round(n*100/t);return `<span class="tbar" aria-hidden="true"><i class="g" style="width:${pc(yes)}%"></i><i class="b" style="width:${pc(no)}%"></i></span>`}
 function calHTML(){
   const [y,mo]=S.calMonth.split('-').map(Number);
   const first=new Date(y,mo-1,1),lead=(first.getDay()+6)%7,days=new Date(y,mo,0).getDate();
@@ -278,24 +282,27 @@ function calHTML(){
     const cls=['cd',x?'has':'',x&&x.published?'pub':'',(wd===3||wd===5)?'tday':'',date===today?'today':'',S.draft&&S.dirty&&S.draft.date===date?'unsaved':''].filter(Boolean).join(' ');
     const evs=eventsOn(date);
     cells.push(`<button class="${cls}" data-act="calPick" data-date="${date}" aria-pressed="${S.calSel===date}" aria-label="${esc(pretty(date))}${x?', has a plan':''}${evs.length?', '+evs.map(e=>evLabel(e.type)).join(', '):''}"><span class="cd-n">${n}</span>${evs.length?`<span class="cd-ev">${evs.slice(0,3).map(e=>`<i class="ev-${esc(e.type)}"></i>`).join('')}</span>`:''}${x?`<span class="cd-v">${esc(x.venue||'')}</span>`:''}</button>`)}
-  const grid=`<section class="card cal"><div class="card-h"><h2>${MONTHS[mo-1]} ${y}</h2><div class="row" style="gap:4px"><button class="ghost" data-act="calMove" data-n="-1" aria-label="Previous month">‹</button><button class="ghost" data-act="calToday">Today</button><button class="ghost" data-act="calMove" data-n="1" aria-label="Next month">›</button></div></div>
+  const grid=`<section class="card cal"><div class="card-h"><h2>${MONTHS[mo-1]} ${y}</h2><div class="row" style="gap:4px"><button class="navbtn" data-act="calMove" data-n="-1" aria-label="Previous month">${CHEV.l}</button><button class="navbtn" data-act="calToday">Today</button><button class="navbtn" data-act="calMove" data-n="1" aria-label="Next month">${CHEV.r}</button></div></div>
     <div class="cal-g">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<span class="cal-h">${d}</span>`).join('')}${cells.join('')}</div>
-    <div class="cal-key small muted"><span><i class="k has"></i>Plan saved</span><span><i class="k pub"></i>Members can see it</span><span><i class="k tday"></i>Usual training day</span><span><i class="k ev-tournament"></i>Tournament</span><span><i class="k ev-friendly"></i>Friendly</span><span><i class="k ev-social"></i>Social</span></div></section>`;
+    <div class="cal-key small muted"><span><i class="k pub"></i>Posted</span><span><i class="k has"></i>Draft</span><span><i class="k tday"></i>Usual day</span><span><i class="k evs"></i>Event</span></div></section>`;
   const sel=S.calSel,x=sel&&S.sessions[sel];
   let panel;
   if(!sel)panel='';
   else if(x){const rv=S.rsvps[sel]||{};const yes=Object.values(rv).filter(v=>v===true).length,no=Object.values(rv).filter(v=>v===false).length,late=Object.values(S.rinfo[sel]||{}).filter(v=>v.status==='late'||v.status==='early').length;
-    panel=`<section class="card"><div class="card-h"><h2>${esc(pretty(sel))}</h2>${x.published?'<span class="pill good">Members can see it</span>':'<span class="pill warn">Only excos</span>'}</div>
-      <div class="cal-sum"><span>${esc(venueLabel(x.venue))}</span><span>${fmt(toMin(x.start))}–${fmt(toMin(x.end))}</span>${sel<=sgToday()&&x.came?`<span>${x.came.length} came</span>`:(x.published?'':`<span>${(x.attendees||[]).length} ticked as coming</span>`)}${x.published?`<span>${yes} coming${late?` (${late} late or leaving early)`:''} · ${no} can't</span>`:''}</div>
+    panel=`<section class="card day-card"><div class="card-h"><h2>${esc(pretty(sel))}${sel===sgToday()?' · Today':''}</h2>${x.published?'<span class="pill good">Posted</span>':'<span class="pill">Draft</span>'}</div>
+      <div class="cal-sum"><span>${esc(venueLabel(x.venue))}</span><span>${fmt(toMin(x.start))}–${fmt(toMin(x.end))}</span>${sel<=sgToday()&&x.came?`<span>${x.came.length} came</span>`:(x.published?'':`<span>${(x.attendees||[]).length} ticked as coming</span>`)}</div>
+      ${x.published?turnoutBar(yes,no)+`<div class="small muted"><b class="ink">${yes} coming</b>${late?` (${late} late or leaving early)`:''} · ${no} can't${Math.max(0,activeCount()-yes-no)?` · ${Math.max(0,activeCount()-yes-no)} haven't replied`:''}</div>`:''}
       <div class="row"><button class="primary" data-act="openPlan" data-date="${sel}">${sel<=sgToday()&&!x.came?'Mark who came':'View plan'}</button></div></section>`}
   else panel=`<section class="card"><h2>${esc(pretty(sel))}</h2><p class="muted" style="margin:0">No plan for this day yet.${(dow(sel)===3||dow(sel)===5)?'':' It isn\'t a usual training day.'}</p><div class="row"><button class="primary" data-act="openPlan" data-date="${sel}">Make a plan</button></div></section>`;
-  if(sel)panel=(!x&&eventsOn(sel).length?eventPanelHTML(sel)+panel:panel+eventPanelHTML(sel))+`<div class="row"><button data-act="evNew" data-date="${sel}">+ Add a tournament, friendly or social</button></div>`;
+  if(sel)panel=(!x&&eventsOn(sel).length?eventPanelHTML(sel)+panel:panel+eventPanelHTML(sel));
   if(S.ev)panel=eventFormHTML();
   const today2=sgToday();
   const up=[...Object.values(S.sessions).filter(v=>v.date>=today2).map(v=>({date:v.date,t:v.start||'',label:venueLabel(v.venue),pub:v.published})),
-    ...Object.values(S.events).filter(e=>e.date>=today2).map(e=>({date:e.date,t:e.start||'',label:e.title||evLabel(e.type),pub:e.published,type:e.type}))]
+    ...Object.values(S.events).filter(e=>e.date>=today2).map(e=>({id:e.id,date:e.date,t:e.start||'',label:e.title||evLabel(e.type),pub:e.published,type:e.type}))]
     .sort((a,b)=>a.date.localeCompare(b.date)||a.t.localeCompare(b.t)).slice(0,8);
-  const upcoming=`<section class="card"><h2>Coming up</h2>${up.length?`<div class="saved">${up.map(v=>`<button data-act="calPick" data-date="${v.date}" aria-current="${v.date===sel}"><span>${v.type?`<span class="ev-tag ev-${esc(v.type)}">${esc(evLabel(v.type))}</span> `:''}${esc(pretty(v.date))} · ${esc(v.label)}</span><span class="muted small">${v.pub?'posted':'draft'}</span></button>`).join('')}</div>`:'<p class="muted small" style="margin:0">Nothing coming up. Pick a day on the calendar to plan a training or add an event.</p>'}</section>`;
+  // Each row shows how many have said yes so far, so excos see turnout without opening every day.
+  const upcoming=`<section class="card"><div class="card-h"><h2>Coming up</h2><button class="addev" data-act="evNew" data-date="${sel||sgToday()}" aria-label="Add a tournament, friendly or social">+ Event</button></div>${up.length?`<div class="saved agenda">${up.map(v=>{const rv=v.type?(S.evReplies[v.id]||{}):(S.rsvps[v.date]||{}),yes=Object.values(rv).filter(r=>r===true).length,no=Object.values(rv).filter(r=>r===false).length;
+    return `<button data-act="calPick" data-date="${v.date}" aria-current="${v.date===sel}"><span class="ag-what">${v.type?`<span class="ev-tag ev-${esc(v.type)}">${esc(evLabel(v.type))}</span> `:''}<b>${esc(pretty(v.date))}</b> · ${esc(v.label)}</span>${v.pub?`<span class="ag-n" aria-label="${yes} said yes">${turnoutBar(yes,no)}<span>${yes}</span></span>`:'<span></span>'}<span class="pill ${v.pub?'good':''}">${v.pub?'Posted':'Draft'}</span></button>`}).join('')}</div>`:'<p class="muted small" style="margin:0">Nothing coming up. Pick a day on the calendar to plan a training or add an event.</p>'}</section>`;
   const unsaved=S.draft&&S.dirty?`<div class="banner">You have unsaved changes on ${esc(pretty(S.draft.date))}. <button class="ghost" data-act="openPlan" data-date="${S.draft.date}">Go back to it</button></div>`:'';
   const waiting=S.reqs.length?`<div class="banner">${S.reqs.length} ${S.reqs.length===1?'person is':'people are'} waiting to be linked to their name. <a href="#members">Review in Members</a></div>`:'';
   return `${waiting}${unsaved}<div class="cols"><div class="stack">${grid}</div><div class="stack">${lastMinuteHTML()}${panel}${upcoming}${weeklyHTML()}</div></div>`;
@@ -324,11 +331,12 @@ function dataHTML(){
     ${rs?`<div class="banner"><b>Load this backup?</b> From ${esc(rs.when)}: ${esc(rs.summary)}. Records with the same name are replaced; nothing else is deleted. Logins and excos are not changed.
       <div class="row" style="margin-top:8px"><button class="primary" data-act="restoreGo"${S.busy?' disabled':''}>${S.confirm==='restore'?'Tap again to load it':'Load it'}</button><button class="ghost" data-act="restoreCancel">Cancel</button></div></div>`:''}
   </section>
-  <section class="card"><div class="card-h"><h2>New term</h2><button class="ghost" data-act="termOpen">${t?'Close':'Start'}</button></div>
+  <section class="card"><div class="card-h"><h2>New term</h2>${t?'<button class="ghost" data-act="termOpen">Close</button>':''}</div>
     <p class="small muted" style="margin:0">Tick everyone who has left. They're removed with their Telegram link, @username and photo, so they can't log in any more. Past trainings and replies are kept. A backup downloads first.</p>
     ${t?`<div class="row small"><button class="ghost" data-act="termAll" data-v="1">Tick all</button><button class="ghost" data-act="termAll" data-v="0">Untick all</button><span class="muted">${n} leaving</span></div>
       <div class="term-list">${ms.map(m=>`<label class="check"><input type="checkbox" data-term="${esc(m.id)}"${t.leave[m.id]?' checked':''}><span>${av(m,24)}${esc(m.name)}${S.links[m.id]?' <span class="muted small">· linked</span>':''}</span></label>`).join('')}</div>
-      <div class="row"><button class="primary danger" data-act="termGo"${n&&!S.busy?'':' disabled'}>${S.busy?'Working…':S.confirm==='term'?`Tap again to remove ${n}`:`Back up and remove ${n}`}</button></div>`:''}
+      <div class="row"><button class="primary danger" data-act="termGo"${n&&!S.busy?'':' disabled'}>${S.busy?'Working…':S.confirm==='term'?`Tap again to remove ${n}`:`Back up and remove ${n}`}</button></div>`
+      :'<div class="row"><button class="danger outline" data-act="termOpen">Start new term…</button></div>'}
   </section>`;
 }
 // Everything stored for these members, except their past replies: name, details, @username, Telegram links, photo, open link requests.
@@ -383,12 +391,17 @@ function changedOf(live,next,keys){
 function markChanged(d,live,keys){delete d.changedFrom;delete d.changedAt;Object.assign(d,changedOf(live,d,keys))}
 function adminName(a){if(a.name)return a.name;const mid=Object.keys(S.links).find(k=>S.links[k]===a.id);const m=mid&&S.members.find(m=>m.id===mid);return m?m.name:''}
 // Posting a training to the club's Telegram group. The Worker checks you're an exco and that it's published.
-function postHTML(d){
+// The "Post to the Telegram group" button and the line under it, kept apart so the button can sit beside "Edit details".
+function postBtn(d){
   if(!telegramEnabled)return '';
   const live=S.sessions[d.date];const ready=live&&live.published&&!S.dirty;const at=live&&live.announcedAt;
-  return `<div class="row post-row"><button data-act="announce"${ready&&!S.posting?'':' disabled'}>${S.posting?'Posting…':S.confirm==='announce'?'Tap again to post it again':at?'Post to the group again':'Post to the Telegram group'}</button>
-    <span class="small muted">${!live||!live.published?'Tick "Members can see this training" and save first.':S.dirty?'Save your changes first.':at?`Posted ${esc(new Date(at).toLocaleString('en-SG',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Singapore'}))}.`:'The bot posts the date, time and venue with buttons to reply right in Telegram.'}</span></div>`;
+  return `<button data-act="announce"${ready&&!S.posting?'':' disabled'}>${S.posting?'Posting…':S.confirm==='announce'?'Tap again to post it again':at?'Post to the group again':'Post to the Telegram group'}</button>`;
 }
+function postNote(d){
+  const live=S.sessions[d.date];const at=live&&live.announcedAt;
+  return !live||!live.published?'Tick "Members can see this training" and save first.':S.dirty?'Save your changes first.':at?`Posted ${esc(new Date(at).toLocaleString('en-SG',{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:'Asia/Singapore'}))}.`:'The bot posts the date, time and venue with buttons to reply right in Telegram.';
+}
+function postHTML(d){return telegramEnabled?`<div class="row post-row">${postBtn(d)}<span class="small muted">${postNote(d)}</span></div>`:''}
 function isOwner(){return !!(S.user&&owner&&S.user.uid===owner)}
 function excosHTML(){
   const me=S.user&&S.user.uid,myEmail=S.user&&S.user.email;
@@ -398,10 +411,12 @@ function excosHTML(){
   return `<section class="card"><h2>Excos</h2><p class="small muted" style="margin:0">Excos can open this planner. ${own?"Everyone's code is on their profile in the member view.":'Only the club owner can add or remove excos.'}</p>
     <div class="list">${S.admins.map(a=>{const self=a.id===me||a.id===myEmail;const n=adminName(a);return `<div class="li"><div><div class="nm">${esc(n||'No name')}${self?' <span class="muted small">(you)</span>':''}</div><div class="small muted code">${esc(a.id)}</div></div>
       ${self||!own?'':`<button class="ghost danger" data-act="exDel" data-id="${esc(a.id)}">${S.confirm==='ex'+a.id?'Tap again':'Remove'}</button>`}</div>`}).join('')}</div>
-    ${own?`<div class="g2"><label class="f">Their code<input id="ex-code" data-input="exCode" value="${esc(S.exCode)}" placeholder="tg:123456789" autocomplete="off" spellcheck="false"></label>
+    ${own?`<div style="display:grid;gap:6px"><span class="eyebrow">Add an exco</span>
+      <div class="row ex-add">${linked.length?`<select id="ex-pick" data-ex-pick="1" aria-label="Member to make an exco"><option value="">Pick a member who has logged in…</option>${linked.map(x=>`<option value="${esc(x.tg)}"${S.exCode===x.tg?' selected':''}>${esc(x.m.name)}</option>`).join('')}</select>`:'<span class="small muted" style="flex:1">Nobody else has logged in yet. Once they have, pick them here, or add them by code below.</span>'}
+      <button class="primary" data-act="exAdd"${S.readOnly?' disabled':''}>Add exco</button></div></div>
+    <details${linked.length?'':' open'}><summary class="small">Or add by code</summary><div class="g2"><label class="f">Their code<input id="ex-code" data-input="exCode" value="${esc(S.exCode)}" placeholder="tg:123456789" autocomplete="off" spellcheck="false"></label>
       <label class="f">Name (optional)<input id="ex-name" data-input="exName" value="${esc(S.exName)}" placeholder="e.g. Captain" autocomplete="off"></label></div>
-    <div class="row"><button class="primary" data-act="exAdd"${S.readOnly?' disabled':''}>Add exco</button>
-      ${linked.length?`<select id="ex-pick" data-ex-pick="1" aria-label="Add a member who has logged in"><option value="">Or pick a member who has logged in…</option>${linked.map(x=>`<option value="${esc(x.tg)}">${esc(x.m.name)}</option>`).join('')}</select>`:''}</div>`:''}
+      <span class="small muted">Their code is on their profile in the member page.</span></details>`:''}
   </section>`;
 }
 
@@ -440,7 +455,7 @@ function membersHTML(){
   const ms=[...S.members].sort((a,b)=>a.name.localeCompare(b.name));
   const counts=[1,2,3,4,5].map(l=>ms.filter(m=>m.level===l).length);const max=Math.max(1,...counts);
   const f=S.mf;
-  const summary=ms.length?`<section class="card"><div class="stats">
+  const summary=ms.length?`<section class="card sumstrip" aria-label="Team summary"><div class="stats">
       <div class="stat"><b>${ms.length}</b><span class="small muted">members</span></div>
       <div class="stat"><b>${avg(ms.map(m=>m.level||0)).toFixed(1)}</b><span class="small muted">average level</span></div>
       <div class="stat"><div class="dist">${counts.map((c,i)=>`<div><span style="height:${c/max*30}px"></span>L${i+1}</div>`).join('')}</div><span class="small muted">spread by level</span></div>
@@ -459,8 +474,19 @@ function membersHTML(){
     <div class="row"><button class="primary" data-act="msave"${S.readOnly?' disabled':''}>${f.id?'Save changes':'Add member'}</button><button data-act="mcancel">Cancel</button>${f.id?`<button class="ghost danger" data-act="mdel" data-id="${esc(f.id)}" style="margin-left:auto">${S.confirm==='m'+f.id?'Tap again to delete':'Delete member'}</button>`:''}</div>
   </section>`;
   const formOpen=S.mfOpen||!!f.id||!ms.length;
-  const list=`<section class="card"><div class="card-h"><h2>Roster</h2><div class="row"><span class="small muted">${ms.length} members</span>${formOpen?'':'<button class="primary" data-act="mnew">+ Add member</button>'}</div></div>${ms.length?`<div class="list">${ms.map(m=>`<div class="li"><div class="person">${av(m,38)}<div><div class="nm">${esc(m.name)}${m.tg?` <span class="muted small" style="font-weight:500">@${esc(m.tg)}</span>`:''}</div><div class="small muted">${S.links[m.id]?'<span class="pill good" style="padding:1px 7px;font-size:11px">Linked</span> ':''}${dots(m.level||0)} ${esc(LEVELS[m.level]||'')}${m.gender?' · '+esc((GENDER.find(x=>x[0]===m.gender)||[,''])[1]):''}${(m.pos||[]).length?' · '+esc(m.pos.map(p=>(POS.find(x=>x[0]===p)||[,p])[1]).join(', ')):''}</div></div></div>
-      <div class="row"><button class="ghost" data-act="medit" data-id="${esc(m.id)}">Edit</button></div></div>`).join('')}</div>`
+  // Search and quick filters, so a 20+ roster stays easy to scan on a phone.
+  const q=String(S.mq||'').trim().toLowerCase(),fl=S.mfil||'all';
+  const unlinked=ms.filter(m=>!S.links[m.id]).length;
+  const FILTERS=[['all','All'],['P','Pitchers'],['C','Catchers'],['new','New (L1–2)'],['nolink',`Not linked · ${unlinked}`]];
+  const shown=ms.filter(m=>(!q||m.name.toLowerCase().includes(q)||String(m.tg||'').includes(q.replace(/^@/,'')))
+    &&(fl==='all'||(fl==='nolink'?!S.links[m.id]:fl==='new'?(m.level||0)<=2:(m.pos||[]).includes(fl))));
+  const tag=(t,c='')=>`<span class="tag ${c}">${t}</span>`;
+  const list=`<section class="card"><div class="card-h"><h2>Roster</h2><div class="row"><span class="small muted">${ms.length} members</span>${formOpen?'':'<button class="primary" data-act="mnew">+ Add member</button>'}</div></div>${ms.length?`
+    <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span class="sr">Search members</span><input id="m-q" data-input="mq" value="${esc(S.mq||'')}" placeholder="Search ${ms.length} members" autocomplete="off" spellcheck="false"></label>
+    <div class="chips" role="group" aria-label="Show">${FILTERS.map(([k,l])=>`<button class="chip" data-act="mfil" data-v="${k}" aria-pressed="${fl===k}">${l}</button>`).join('')}</div>
+    <div class="list roster">${shown.map(m=>`<button class="li" data-act="medit" data-id="${esc(m.id)}" aria-label="Edit ${esc(m.name)}"><span class="person">${av(m,38)}<span><span class="nm">${esc(m.name)}${m.tg?` <span class="muted small" style="font-weight:500">@${esc(m.tg)}</span>`:''}</span>
+        <span class="tags">${tag('L'+(m.level||'?'),'lv')}${(m.pos||[]).length?tag(esc((m.pos||[]).join(' · '))):''}${m.gender?tag(m.gender):''}${S.links[m.id]?'':tag('Not linked','warn')}</span></span></span>
+        <svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>`).join('')||'<p class="small muted" style="margin:0;padding:12px">Nobody matches. Try another name or filter.</p>'}</div>`
     :'<div class="empty">Your roster is empty. Add each player with a level from 1 (new) to 5 (standout) so teams can be balanced.</div>'}</section>`;
   const nouser=ms.filter(m=>!m.tg).length;
   const tgCard=`<section class="card"><div class="card-h"><h2>Telegram usernames</h2><span class="small muted">${ms.length-nouser} of ${ms.length} added</span></div>
@@ -470,7 +496,7 @@ function membersHTML(){
       <div class="row"><button data-act="tgPasteSave">Save usernames</button><span class="small muted">${esc(S.tgMsg||'')}</span></div></div></details></section>`;
   S.tgCard=tgCard;
   const imp=ms.length?'':`<section class="card"><h2>Import roster</h2><p class="small muted" style="margin:0">Load the backup file with your members and drills to get started.</p><input type="file" id="import-file" accept="application/json,.json"></section>`;
-  return `${requestsHTML()}<div class="cols wide-left"><div class="stack">${formOpen?form:''}${imp}${list}</div><div class="stack">${summary}${statsHTML()}</div></div>`;
+  return `${requestsHTML()}${summary}<div class="cols wide-left"><div class="stack">${formOpen?form:''}${imp}${list}</div><div class="stack">${statsHTML()}</div></div>`;
 }
 
 // Club settings: tools you use a few times a term, kept away from the everyday Members tab.
@@ -491,13 +517,16 @@ function drillsHTML(){
     <label class="check"><input type="checkbox" id="df-station" data-dchange="station"${f.station?' checked':''}><span>Runs as a station alongside other drills, with teams rotating through</span></label>
     <label class="check"><input type="checkbox" id="df-auto" data-dchange="auto"${f.auto?' checked':''}><span>Include when building a plan automatically</span></label>
     <label class="f">Notes<textarea id="df-notes" data-input="df.notes" placeholder="Equipment, setup, coaching points" style="min-height:60px">${esc(f.notes)}</textarea></label>
-    <div class="row"><button class="primary" data-act="dsave"${S.readOnly?' disabled':''}>${f.id?'Save changes':'Add drill'}</button>${f.id?`<button data-act="dcancel">Cancel</button><button class="ghost danger" data-act="ddel" data-id="${esc(f.id)}" style="margin-left:auto">${S.confirm==='d'+f.id?'Tap again to delete':'Delete drill'}</button>`:''}</div>
+    <div class="row"><button class="primary" data-act="dsave"${S.readOnly?' disabled':''}>${f.id?'Save changes':'Add drill'}</button>${S.drills.length?'<button data-act="dcancel">Cancel</button>':''}${f.id?`<button class="ghost danger" data-act="ddel" data-id="${esc(f.id)}" style="margin-left:auto">${S.confirm==='d'+f.id?'Tap again to delete':'Delete drill'}</button>`:''}</div>
   </section>`;
+  const formOpen=S.dfOpen||!!f.id||!S.drills.length;
   const groups=CATS.map(([k,l])=>{const xs=S.drills.filter(x=>x.category===k).sort(byOrder);if(!xs.length)return '';
     return `<div style="display:grid;gap:6px"><span class="eyebrow">${l}</span><div class="list">${xs.map(x=>`<div class="li"><div><div class="nm">${esc(x.name)} <span class="muted small">· ${x.minutes} min</span></div>
       <div class="small muted">${esc((x.venues||[]).join(' + '))}${x.station?' · station':''}${x.auto?' · in auto plan':''}${x.notes?' · '+esc(x.notes):''}</div></div>
       <div class="row"><button class="ghost" data-act="dedit" data-id="${esc(x.id)}">Edit</button></div></div>`).join('')}</div></div>`}).join('');
-  return `<div class="cols"><div class="stack">${form}</div><div class="stack"><section class="card"><h2>Drill library</h2>${S.drills.length?groups:'<div class="empty">No drills yet. Add the ones you run most, with their usual length, so plans can be built from them.</div>'}</section></div></div>`;
+  const lib=`<section class="card"><div class="card-h"><h2>Drill library</h2>${formOpen?'':'<button class="primary" data-act="dnew">+ Add drill</button>'}</div>${S.drills.length?groups:'<div class="empty">No drills yet. Add the ones you run most, with their usual length, so plans can be built from them.</div>'}</section>`;
+  // The library comes first; the form only opens to add or edit a drill.
+  return formOpen?`<div class="cols"><div class="stack">${form}</div><div class="stack">${lib}</div></div>`:`<div class="stack drills-only">${lib}</div>`;
 }
 
 /* ---------- game lineups (one per team, stored in the session plan) ---------- */
@@ -836,6 +865,7 @@ const A={
   mgender({g}){S.mf.gender=S.mf.gender===g?'':g},
   mpos({p}){const a=S.mf.pos;const i=a.indexOf(p);i>=0?a.splice(i,1):a.push(p)},
   medit({id}){const m=S.members.find(m=>m.id===id);if(m){S.mf={id:m.id,name:m.name,level:m.level||3,pos:[...(m.pos||[])],gender:m.gender||'',tg:m.tg?'@'+m.tg:''};scrollTo({top:0})}},
+  mfil({v}){S.mfil=v},
   mcancel(){S.mf=newMemberForm();S.mfOpen=false},
   mnew(){S.mf=newMemberForm();S.mfOpen=true;scrollTo({top:0});setTimeout(()=>document.getElementById('mf-name')?.focus({preventScroll:true}),0)},
   details(){S.editDetails=!S.editDetails;if(S.editDetails)setTimeout(()=>document.getElementById('f-date')?.focus({preventScroll:true}),0)},
@@ -862,11 +892,12 @@ const A={
     if(await write(()=>restoreBackup(S.restore.data),'Backup loaded'))S.restore=null;S.busy=false;render()},
   dvenue({v}){const a=S.df.venues;const i=a.indexOf(v);i>=0?a.splice(i,1):a.push(v)},
   dedit({id}){const x=S.drills.find(x=>x.id===id);if(x){S.df={id:x.id,name:x.name,minutes:x.minutes,category:x.category,venues:[...(x.venues||[])],station:!!x.station,auto:!!x.auto,notes:x.notes||'',order:x.order};scrollTo({top:0})}},
-  dcancel(){S.df=newDrillForm()},
+  dcancel(){S.df=newDrillForm();S.dfOpen=false},
+  dnew(){S.df=newDrillForm();S.dfOpen=true;scrollTo({top:0});setTimeout(()=>document.getElementById('df-name')?.focus({preventScroll:true}),0)},
   async dsave(){const f=S.df;const name=f.name.trim();if(!name)return toast('Enter a drill name first.');if(!f.venues.length)return toast('Pick at least one venue.');
     const ref=f.id?S.db.doc('drills/'+f.id):S.db.collection('drills').doc();
     const order=f.id?(f.order??0):Math.max(0,...S.drills.map(x=>x.order||0))+1;
-    if(await write(()=>ref.set({name,minutes:Math.max(0,+f.minutes||0),category:f.category,venues:f.venues,station:f.station,auto:f.auto,notes:f.notes.trim(),order}),f.id?'Drill updated':`${name} added`)){S.df=newDrillForm();render()}},
+    if(await write(()=>ref.set({name,minutes:Math.max(0,+f.minutes||0),category:f.category,venues:f.venues,station:f.station,auto:f.auto,notes:f.notes.trim(),order}),f.id?'Drill updated':`${name} added`)){S.df=newDrillForm();S.dfOpen=false;render()}},
   async ddel({id}){if(!armConfirm('d'+id))return;await write(()=>S.db.doc('drills/'+id).delete(),'Drill removed');if(S.df.id===id)S.df=newDrillForm();render()},
 };
 
@@ -879,7 +910,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
   const k=e.target.dataset.input;if(!k)return;
-  if(k==='attQ'){S.attQ=e.target.value;render();return}
+  if(k==='attQ'||k==='mq'){S[k]=e.target.value;render();return}
   if(k==='paste')S.paste=e.target.value;
   else if(k==='exCode'||k==='exName'||k==='tgPaste')S[k]=e.target.value;
   else{const [o,f]=k.split('.');S[o][f]=e.target.value}
