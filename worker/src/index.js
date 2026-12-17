@@ -309,8 +309,8 @@ async function loginCheck(request, env, cors) {
 async function loginAsk(env, message, code) {
   const token = await googleAccessToken(env);
   const doc = await firestoreGet(env, token, `loginCodes/${code}`, true);
-  if (!loginFresh(doc) || val(doc, 'confirmed') === true) return dm(env, message.from.id, 'That login link has expired. Go back to the site and tap "Open Telegram" again.');
-  return dm(env, message.from.id, 'Log in to SMU Softball on the phone or computer where you just tapped "Open Telegram"?\n\nOnly tap the button if you started this yourself.',
+  if (!loginFresh(doc) || val(doc, 'confirmed') === true) return dm(env, message.from.id, 'That login link has expired. Go back to the site and tap "Log in with Telegram" again.');
+  return dm(env, message.from.id, 'Log in to SMU Softball on the phone or computer where you just tapped "Log in with Telegram"?\n\nOnly tap the button if you started this yourself.',
     { reply_markup: { inline_keyboard: [[{ text: '✅ Log me in', callback_data: `l|${code}` }]] } });
 }
 async function loginConfirm(env, q, code, answer) {
@@ -376,7 +376,7 @@ async function telegramUpdate(request, env) {
     await tg(env, 'sendMessage', { chat_id: chat.id, text: `This chat's ID is ${chat.id}`, reply_to_message_id: incoming.message_id }).catch(() => {});
     return ok();
   }
-  // "/start login_<code>": opened from "Open Telegram" on the site's login screen.
+  // "/start login_<code>": opened from "Log in with Telegram" on the site's login screen.
   const login = text && /^\/start\s+login_([A-Za-z0-9_-]{24})$/.exec(text);
   if (login && incoming.chat && incoming.chat.type === 'private' && incoming.from) {
     await loginAsk(env, incoming, login[1]).catch(e => console.log('login ask error', String(e && e.message || e)));
