@@ -324,7 +324,7 @@ test('coach marks who came to a past training, and the attendance stats count it
   await p.waitForTimeout(300);
   const text = await p.textContent('.stat-table');
   assert.match(text, /100% \(1\/1\)/, 'someone who came shows 100%');
-  assert.match(await p.textContent('body'), /Top attenders/);
+  assert.match(await p.textContent('body'), /Most regular:/);
   await p.done();
 });
 
@@ -439,7 +439,7 @@ test('on a phone the plan editor hides the tab bar, and a station rotation keeps
 test('member reply: one 3-way choice, and late or early can be switched inside the form', async () => {
   const p = await open('index.html?as=member');
   const date = await p.getAttribute('.hero [data-act="rsvp"][data-s="yes"]', 'data-date');
-  assert.match(await p.textContent('.hero .hero-tag'), /Training/);
+  assert.match(await p.textContent('.hero .hero-tag'), /Next training/);
   await tap(p, `.hero .rsvp [data-s="late"]`);
   await tap(p, '.rform [data-s="early"]');
   assert.equal(await p.getAttribute('.rform [data-s="early"]', 'aria-pressed'), 'true');

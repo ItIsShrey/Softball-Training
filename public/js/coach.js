@@ -59,7 +59,9 @@ function newDraft(date){
 function loadDraft(date){
   S.dirty=false;S.blocksEdited=false;S.pasteMsg='';
   const saved=S.sessions[date];
-  if(saved){S.blocksEdited=true;return Object.assign({numTeams:venueKind(saved.venue)==='MPSH'?3:2,teams:{},attendees:[],blocks:[]},clone(saved))}
+  if(saved){S.blocksEdited=true;const d=Object.assign({numTeams:venueKind(saved.venue)==='MPSH'?3:2,teams:{},attendees:[],blocks:[]},clone(saved));
+    // Players ticked without a team (older plans) go to the smallest team, so nobody is left out of the teams.
+    d.attendees.forEach(id=>{if(teamOf(d,id)==null)d.teams[id]=smallestTeam(d)});return d}
   return newDraft(date);
 }
 function drillBlock(x,mins){return {id:rid(),kind:'drill',name:x.name,category:x.category,minutes:mins??x.minutes}}
@@ -147,7 +149,7 @@ function planHTML(){
   const teamSeg=`<div class="seg" role="group" aria-label="Number of teams">${[2,3].map(n=>`<button data-act="teams" data-n="${n}" aria-pressed="${d.numTeams===n}" aria-label="${n} teams">${n}</button>`).join('')}</div>`;
   const details=!saved||S.editDetails;
   const venueLabel=(VENUES.find(v=>v.id===d.venue)||{label:d.venue}).label;
-  const summary=details?'':`<section class="card sess-sum"><div class="sum-main"><h2>${esc(pretty(d.date))}</h2><span class="muted">${esc(venueLabel)} · ${esc(span(d.start,d.end))}</span>
+  const summary=details?'':`<section class="card sess-sum"><div class="sum-main"><h2>${esc(pretty(d.date))}</h2><span class="muted">${esc(venueLabel)}, ${esc(span(d.start,d.end))}</span>
       <span class="pill ${d.published?'good':''}">${d.published?'Posted':'Draft'}</span></div>
       <div class="sum-act"><button data-act="details" id="sum-edit">Edit details</button>${postBtn(d)}</div>${telegramEnabled?`<span class="small muted post-note">${postNote(d)}</span>`:''}</section>`;
   const session=!details?'':`<section class="card"><div class="card-h"><h2>Session</h2>${saved?'<button class="ghost" data-act="details">Done</button>':`<span class="muted small">${esc(pretty(d.date))}</span>`}</div>
@@ -219,16 +221,16 @@ function planHTML(){
   const warn=issues.length?`<div class="banner bad" role="alert"><b>Over the venue booking.</b> ${issues.map(esc).join(' ')}</div>`:'';
   const timeline=`<section class="card"><div class="card-h"><h2>Timeline</h2>${budget}</div>${warn}
     ${d.blocks.length?`<div class="tl">${rows}</div>`:`<div class="empty">${S.drills.length?'No blocks yet. Build one from your usual drills or add drills below.':'Add your drills in the Drills tab, then build the plan from them.'}${S.drills.length?'':'<a href="#drills">Add drills</a>'}</div>`}
-    <div class="addbar"><select id="add-drill" aria-label="Drill to add"><option value="">Add a drill…</option>${addOpts.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} · ${x.minutes} min</option>`).join('')}</select><button data-act="add">Add</button><button data-act="addrot">Add rotation</button></div>
+    <div class="addbar"><select id="add-drill" aria-label="Drill to add"><option value="">Add a drill…</option>${addOpts.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} (${x.minutes} min)</option>`).join('')}</select><button data-act="add">Add</button><button data-act="addrot">Add rotation</button></div>
     <div class="row">${d.blocks.length?`<button data-act="rebuild">${S.confirm==='rebuild'?'Tap again to replace the timeline':'Rebuild from usual drills'}</button>`:'<button class="hi" data-act="rebuild">Build from usual drills</button><span class="small muted">Fills the timeline with your usual drills for this venue.</span>'}</div>
   </section>`;
 
 
-  const actions=`<div class="actions"><span class="st-txt">${esc(pretty(d.date))} · ${stateTxt}${issues.length?' · <b style="color:var(--bad)">runs past the booking</b>':''}</span>
+  const actions=`<div class="actions"><span class="st-txt">${esc(pretty(d.date))}: ${stateTxt.toLowerCase()}${issues.length?', <b style="color:var(--bad)">runs past the booking</b>':''}</span>
     ${saved?`<button class="ghost danger" data-act="delsess">${S.confirm==='delsess'?'Tap again to delete':'Delete'}</button>`:''}
     <button data-act="copy">Copy for Telegram</button><button class="primary" data-act="save"${S.readOnly?' disabled':''}>Save plan</button></div>`;
 
-  const back=`<div class="plan-top"><button data-act="backCal">← Calendar</button>${saved?'':`<span class="muted small">${esc(pretty(d.date))} · new plan</span>`}</div>`;
+  const back=`<div class="plan-top"><button data-act="backCal">← Calendar</button>${saved?'':`<span class="muted small">${esc(pretty(d.date))}, new plan</span>`}</div>`;
   return `${back}${summary}<div class="cols plan-cols"><div class="stack">${cameHTML(d)}${session}${attend}${teams}</div><div class="stack">${timeline}${gameHTML(d)}</div></div>${actions}`;
 }
 
@@ -244,7 +246,7 @@ function eventPanelHTML(sel){
   const evs=eventsOn(sel);
   return `${evs.map(e=>{const rv=S.evReplies[e.id]||{};const yes=Object.values(rv).filter(v=>v===true).length,no=Object.values(rv).filter(v=>v===false).length;
     return `<section class="card ev-card ev-${esc(e.type)}"><div class="card-h"><div><span class="ev-tag ev-${esc(e.type)}">${esc(evLabel(e.type))}</span><h2 style="margin-top:6px">${esc(e.title||evLabel(e.type))}</h2></div>${e.published?'<span class="pill good">Members can see it</span>':'<span class="pill warn">Only excos</span>'}</div>
-      <div class="cal-sum"><span>${esc(pretty(e.date))}</span><span>${span(e.start,e.end)}</span>${e.venue?`<span>${esc(e.venue)}</span>`:''}${e.published?`<span>${yes} going · ${no} can't</span>`:''}</div>
+      <div class="cal-sum"><span>${esc(pretty(e.date))}</span><span>${span(e.start,e.end)}</span>${e.venue?`<span>${esc(e.venue)}</span>`:''}${e.published?`<span>${yes} going${no?`, ${no} can't`:''}</span>`:''}</div>
       <div class="row"><button data-act="evEdit" data-id="${esc(e.id)}">Edit event</button></div></section>`}).join('')}`;
 }
 function eventFormHTML(){
@@ -289,9 +291,9 @@ function calHTML(){
   let panel;
   if(!sel)panel='';
   else if(x){const rv=S.rsvps[sel]||{};const yes=Object.values(rv).filter(v=>v===true).length,no=Object.values(rv).filter(v=>v===false).length,late=Object.values(S.rinfo[sel]||{}).filter(v=>v.status==='late'||v.status==='early').length;
-    panel=`<section class="card day-card"><div class="card-h"><h2>${esc(pretty(sel))}${sel===sgToday()?' · Today':''}</h2>${x.published?'<span class="pill good">Posted</span>':'<span class="pill">Draft</span>'}</div>
+    panel=`<section class="card day-card"><div class="card-h"><h2>${esc(pretty(sel))}${sel===sgToday()?' (today)':''}</h2>${x.published?'<span class="pill good">Posted</span>':'<span class="pill">Draft</span>'}</div>
       <div class="cal-sum"><span>${esc(venueLabel(x.venue))}</span><span>${fmt(toMin(x.start))}–${fmt(toMin(x.end))}</span>${sel<=sgToday()&&x.came?`<span>${x.came.length} came</span>`:(x.published?'':`<span>${(x.attendees||[]).length} ticked as coming</span>`)}</div>
-      ${x.published?turnoutBar(yes,no)+`<div class="small muted"><b class="ink">${yes} coming</b>${late?` (${late} late or leaving early)`:''} · ${no} can't${Math.max(0,activeCount()-yes-no)?` · ${Math.max(0,activeCount()-yes-no)} haven't replied`:''}</div>`:''}
+      ${x.published?turnoutBar(yes,no)+`<div class="small muted"><b class="ink">${yes} coming</b>${late?` (${late} late or leaving early)`:''}${no?`, ${no} can't`:''}${Math.max(0,activeCount()-yes-no)?`, ${Math.max(0,activeCount()-yes-no)} haven't replied`:''}</div>`:''}
       <div class="row"><button class="primary" data-act="openPlan" data-date="${sel}">${sel<=sgToday()&&!x.came?'Mark who came':'View plan'}</button></div></section>`}
   else panel=`<section class="card"><h2>${esc(pretty(sel))}</h2><p class="muted" style="margin:0">No plan for this day yet.${(dow(sel)===3||dow(sel)===5)?'':' It isn\'t a usual training day.'}</p><div class="row"><button class="primary" data-act="openPlan" data-date="${sel}">Make a plan</button></div></section>`;
   if(sel)panel=(!x&&eventsOn(sel).length?eventPanelHTML(sel)+panel:panel+eventPanelHTML(sel));
@@ -302,7 +304,7 @@ function calHTML(){
     .sort((a,b)=>a.date.localeCompare(b.date)||a.t.localeCompare(b.t)).slice(0,8);
   // Each row shows how many have said yes so far, so excos see turnout without opening every day.
   const upcoming=`<section class="card"><div class="card-h"><h2>Coming up</h2><button class="addev" data-act="evNew" data-date="${sel||sgToday()}" aria-label="Add a tournament, friendly or social">+ Event</button></div>${up.length?`<div class="saved agenda">${up.map(v=>{const rv=v.type?(S.evReplies[v.id]||{}):(S.rsvps[v.date]||{}),yes=Object.values(rv).filter(r=>r===true).length,no=Object.values(rv).filter(r=>r===false).length;
-    return `<button data-act="calPick" data-date="${v.date}" aria-current="${v.date===sel}"><span class="ag-what">${v.type?`<span class="ev-tag ev-${esc(v.type)}">${esc(evLabel(v.type))}</span> `:''}<b>${esc(pretty(v.date))}</b> · ${esc(v.label)}</span>${v.pub?`<span class="ag-n" aria-label="${yes} said yes">${turnoutBar(yes,no)}<span>${yes}</span></span>`:'<span></span>'}<span class="pill ${v.pub?'good':''}">${v.pub?'Posted':'Draft'}</span></button>`}).join('')}</div>`:'<p class="muted small" style="margin:0">Nothing coming up. Pick a day on the calendar to plan a training or add an event.</p>'}</section>`;
+    return `<button data-act="calPick" data-date="${v.date}" aria-current="${v.date===sel}"><span class="ag-what">${v.type?`<span class="ev-tag ev-${esc(v.type)}">${esc(evLabel(v.type))}</span> `:''}<b>${esc(pretty(v.date))}</b>, ${esc(v.label)}</span>${v.pub?`<span class="ag-n" aria-label="${yes} said yes">${turnoutBar(yes,no)}<span>${yes}</span></span>`:'<span></span>'}${v.pub?'<span></span>':'<span class="pill">Draft</span>'}</button>`}).join('')}</div>`:'<p class="muted small" style="margin:0">Nothing coming up. Pick a day on the calendar to plan a training or add an event.</p>'}</section>`;
   const unsaved=S.draft&&S.dirty?`<div class="banner">You have unsaved changes on ${esc(pretty(S.draft.date))}. <button class="ghost" data-act="openPlan" data-date="${S.draft.date}">Go back to it</button></div>`:'';
   const waiting=S.reqs.length?`<div class="banner">${S.reqs.length} ${S.reqs.length===1?'person is':'people are'} waiting to be linked to their name. <a href="#members">Review in Members</a></div>`:'';
   return `${waiting}${unsaved}<div class="cols"><div class="stack">${grid}</div><div class="stack">${lastMinuteHTML()}${panel}${upcoming}${weeklyHTML()}</div></div>`;
@@ -420,11 +422,11 @@ function excosHTML(){
   </section>`;
 }
 
-function gCount(r){const f=r.filter(m=>m.gender==='F').length,m=r.filter(m=>m.gender==='M').length;return (f||m)?` · ${f}F ${m}M`:''}
+function gCount(r){const f=r.filter(m=>m.gender==='F').length,m=r.filter(m=>m.gender==='M').length;const t=[f&&f+'F',m&&m+'M'].filter(Boolean).join(' ');return t?', '+t:''}
 // A member's reply: status is yes, late, early or no (older replies only have going).
 function reply(date,id){const v=(S.rinfo[date]||{})[id];if(!v)return null;return {...v,status:v.status||(v.going?'yes':'no')}}
 const STATUS={yes:'Coming',late:'Coming late',early:'Leaving early',no:"Can't make it"};
-function replyNote(r){return [r.time&&(r.status==='late'?'arrives ':r.status==='early'?'leaves ':'')+fmt(toMin(r.time)),r.reason].filter(Boolean).join(' · ')}
+function replyNote(r){return [r.time&&(r.status==='late'?'arrives ':r.status==='early'?'leaves ':'')+fmt(toMin(r.time)),r.reason].filter(Boolean).join(', ')}
 function rsMark(date,id){const r=reply(date,id);if(!r)return '';const note=esc(STATUS[r.status]+(replyNote(r)?': '+replyNote(r):''));
   return r.status==='yes'?`<span class="rs yes" title="${note}">✓</span>`:r.status==='late'?`<span class="rs late" title="${note}">L</span>`:r.status==='early'?`<span class="rs late" title="${note}">E</span>`:`<span class="rs no" title="${note}">✕</span>`}
 function rsvpSummary(d,list){
@@ -433,7 +435,7 @@ function rsvpSummary(d,list){
   const missing=yes.filter(m=>!d.attendees.includes(m.id)).length;
   const notes=list.map(m=>({m,r:reply(d.date,m.id)})).filter(x=>x.r&&(x.r.status!=='yes'&&(x.r.reason||x.r.time||x.r.status!=='no')));
   const late=notes.filter(x=>x.r.status==='late').length,early=notes.filter(x=>x.r.status==='early').length;
-  return `<div class="row small"><span class="pill good">${yes.length} coming</span>${late?`<span class="pill warn">${late} late</span>`:''}${early?`<span class="pill warn">${early} leaving early</span>`:''}<span class="pill bad">${no.length} can't</span><span class="muted">${list.length-yes.length-no.length} no reply</span>${missing?`<button data-act="rsvpYes">Tick the ${missing} who said yes</button>`:''}</div>
+  return `<div class="row small"><span class="pill good">${yes.length} coming</span>${late?`<span class="pill warn">${late} late</span>`:''}${early?`<span class="pill warn">${early} leaving early</span>`:''}${no.length?`<span class="pill bad">${no.length} can't</span>`:''}<span class="muted">${list.length-yes.length-no.length} no reply</span>${missing?`<button data-act="rsvpYes">Tick the ${missing} who said yes</button>`:''}</div>
     ${d.published&&list.length-yes.length-no.length?(()=>{const left=list.filter(m=>!(m.id in rv)).sort((a,b)=>a.name.localeCompare(b.name));
       return `<details><summary class="small">Who hasn't replied (${left.length})</summary><div class="chips">${left.map(m=>`<span class="chip">${av(m,22)}${esc(m.name)}</span>`).join('')}</div>
         <div class="row"><button class="ghost" data-act="copyAt" data-ids="${esc(left.map(m=>m.id).join(','))}">Copy their @usernames</button></div></details>`})():''}
@@ -453,15 +455,12 @@ function dots(n){return `<span class="dots" aria-label="Level ${n} of 5">${[1,2,
 
 function membersHTML(){
   const ms=[...S.members].sort((a,b)=>a.name.localeCompare(b.name));
-  const counts=[1,2,3,4,5].map(l=>ms.filter(m=>m.level===l).length);const max=Math.max(1,...counts);
+  const counts=[1,2,3,4,5].map(l=>ms.filter(m=>m.level===l).length);
   const f=S.mf;
-  const summary=ms.length?`<section class="card sumstrip" aria-label="Team summary"><div class="stats">
-      <div class="stat"><b>${ms.length}</b><span class="small muted">members</span></div>
-      <div class="stat"><b>${avg(ms.map(m=>m.level||0)).toFixed(1)}</b><span class="small muted">average level</span></div>
-      <div class="stat"><div class="dist">${counts.map((c,i)=>`<div><span style="height:${c/max*30}px"></span>L${i+1}</div>`).join('')}</div><span class="small muted">spread by level</span></div>
-      <div class="stat"><b>${ms.filter(m=>(m.pos||[]).includes('P')).length}/${ms.filter(m=>(m.pos||[]).includes('C')).length}</b><span class="small muted">pitchers / catchers</span></div>
-      <div class="stat"><b>${ms.filter(m=>m.gender==='F').length}/${ms.filter(m=>m.gender==='M').length}</b><span class="small muted">female / male</span></div>
-    </div></section>`:'';
+  const nP=ms.filter(m=>(m.pos||[]).includes('P')).length,nC=ms.filter(m=>(m.pos||[]).includes('C')).length,nF=ms.filter(m=>m.gender==='F').length,nM=ms.filter(m=>m.gender==='M').length;
+  const lv=counts.map((c,i)=>c?`${c} ${LEVELS[i+1].toLowerCase()}`:'').filter(Boolean).join(', ');
+  const summary=ms.length?`<section class="card sumstrip" aria-label="Team summary"><p style="margin:0"><b>${ms.length} members</b>: ${nP} pitcher${nP===1?'':'s'}, ${nC} catcher${nC===1?'':'s'}, ${nF} women and ${nM} men.</p>
+      ${lv?`<p class="small muted" style="margin:4px 0 0">Levels: ${lv} (average ${avg(ms.map(m=>m.level||0)).toFixed(1)}).</p>`:''}</section>`:'';
   const form=`<section class="card"><h2>${f.id?'Edit member':'Add a member'}</h2>
     <label class="f">Name<input id="mf-name" data-input="mf.name" value="${esc(f.name)}" placeholder="As shown in the Telegram group" autocomplete="off"></label>
     ${telegramEnabled?`<label class="f">Telegram @username<input id="mf-tg" data-input="mf.tg" value="${esc(f.tg)}" placeholder="@username" autocomplete="off" autocapitalize="off" spellcheck="false"><span class="small muted" style="font-weight:400">When they log in with this Telegram, they're linked to this name automatically.</span></label>`:''}
@@ -477,7 +476,7 @@ function membersHTML(){
   // Search and quick filters, so a 20+ roster stays easy to scan on a phone.
   const q=String(S.mq||'').trim().toLowerCase(),fl=S.mfil||'all';
   const unlinked=ms.filter(m=>!S.links[m.id]).length;
-  const FILTERS=[['all','All'],['P','Pitchers'],['C','Catchers'],['new','New (L1–2)'],['nolink',`Not linked · ${unlinked}`]];
+  const FILTERS=[['all','All'],['P','Pitchers'],['C','Catchers'],['new','New (L1–2)'],['nolink',`Not linked (${unlinked})`]];
   const shown=ms.filter(m=>(!q||m.name.toLowerCase().includes(q)||String(m.tg||'').includes(q.replace(/^@/,'')))
     &&(fl==='all'||(fl==='nolink'?!S.links[m.id]:fl==='new'?(m.level||0)<=2:(m.pos||[]).includes(fl))));
   const tag=(t,c='')=>`<span class="tag ${c}">${t}</span>`;
@@ -485,7 +484,7 @@ function membersHTML(){
     <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span class="sr">Search members</span><input id="m-q" data-input="mq" value="${esc(S.mq||'')}" placeholder="Search ${ms.length} members" autocomplete="off" spellcheck="false"></label>
     <div class="chips" role="group" aria-label="Show">${FILTERS.map(([k,l])=>`<button class="chip" data-act="mfil" data-v="${k}" aria-pressed="${fl===k}">${l}</button>`).join('')}</div>
     <div class="list roster">${shown.map(m=>`<button class="li" data-act="medit" data-id="${esc(m.id)}" aria-label="Edit ${esc(m.name)}"><span class="person">${av(m,38)}<span><span class="nm">${esc(m.name)}${m.tg?` <span class="muted small" style="font-weight:500">@${esc(m.tg)}</span>`:''}</span>
-        <span class="tags">${tag('L'+(m.level||'?'),'lv')}${(m.pos||[]).length?tag(esc((m.pos||[]).join(' · '))):''}${m.gender?tag(m.gender):''}${S.links[m.id]?'':tag('Not linked','warn')}</span></span></span>
+        <span class="small muted">${esc([`Level ${m.level||'?'}`,...(m.pos||[]).map(p=>((POS.find(x=>x[0]===p)||[,p])[1]).toLowerCase()),m.gender?((GENDER.find(x=>x[0]===m.gender)||[,''])[1]).toLowerCase():''].filter(Boolean).join(', '))}${!S.links[m.id]&&unlinked*2<ms.length?' <span class="warn-txt">not linked yet</span>':''}</span></span></span>
         <svg class="go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>`).join('')||'<p class="small muted" style="margin:0;padding:12px">Nobody matches. Try another name or filter.</p>'}</div>`
     :'<div class="empty">Your roster is empty. Add each player with a level from 1 (new) to 5 (standout) so teams can be balanced.</div>'}</section>`;
   const nouser=ms.filter(m=>!m.tg).length;
@@ -522,7 +521,7 @@ function drillsHTML(){
   const formOpen=S.dfOpen||!!f.id||!S.drills.length;
   const groups=CATS.map(([k,l])=>{const xs=S.drills.filter(x=>x.category===k).sort(byOrder);if(!xs.length)return '';
     return `<div style="display:grid;gap:6px"><span class="eyebrow">${l}</span><div class="list">${xs.map(x=>`<div class="li"><div><div class="nm">${esc(x.name)} <span class="muted small">· ${x.minutes} min</span></div>
-      <div class="small muted">${esc((x.venues||[]).join(' + '))}${x.station?' · station':''}${x.auto?' · in auto plan':''}${x.notes?' · '+esc(x.notes):''}</div></div>
+      <div class="small muted">${esc((x.venues||[]).join(' + '))}${x.station?', station':''}${x.auto?', in auto plan':''}${x.notes?'. '+esc(x.notes):''}</div></div>
       <div class="row"><button class="ghost" data-act="dedit" data-id="${esc(x.id)}">Edit</button></div></div>`).join('')}</div></div>`}).join('');
   const lib=`<section class="card"><div class="card-h"><h2>Drill library</h2>${formOpen?'':'<button class="primary" data-act="dnew">+ Add drill</button>'}</div>${S.drills.length?groups:'<div class="empty">No drills yet. Add the ones you run most, with their usual length, so plans can be built from them.</div>'}</section>`;
   // The library comes first; the form only opens to add or edit a drill.
@@ -587,7 +586,7 @@ function gameHTML(d){
   else if(S.luView==='field'){
     main=`<div class="pitch">${fieldSVG()}${activeSlots(lu).map(([k,l,x,y])=>{const m=mem(lu.slots[k]);
       return `<button class="slot${m?'':' empty'}${m&&(m.pos||[]).length&&!fits(m,k)?' off':''}" style="left:${x/4}%;top:${y/3.9}%" data-act="luSlot" data-slot="${k}" ${m?`data-drag="${esc(m.id)}" data-from="${k}"`:''} aria-pressed="${!!(sel&&sel.from===k)}" aria-label="${l}${m?': '+esc(m.name):', empty'}"><b>${k}</b><span class="nm">${m?esc(shortName(m.name)):'Empty'}</span></button>`}).join('')}</div>
-      <div class="bench" data-bench="1" data-act="luBench"><div class="card-h"><h3>Team ${TEAM[t]} bench · ${bench.length}</h3><span class="small muted">${sel&&sel.from!=='bench'?'Tap here to move the selected player to the bench':'Drop a player here to take them off the field'}</span></div>
+      <div class="bench" data-bench="1" data-act="luBench"><div class="card-h"><h3>Team ${TEAM[t]} bench (${bench.length})</h3><span class="small muted">${sel&&sel.from!=='bench'?'Tap here to move the selected player to the bench':'Drop a player here to take them off the field'}</span></div>
       <div class="chips">${bench.map(m=>`<button class="chip${sel&&sel.id===m.id?' sel':''}" data-act="luTap" data-id="${esc(m.id)}" data-drag="${esc(m.id)}" data-from="bench">${esc(shortName(m.name))}<span class="pos">${esc([m.gender,...(m.pos||[])].filter(Boolean).join(' '))}</span><span class="lvl">L${m.level||'?'}</span></button>`).join('')||'<span class="small muted">Everyone on this team is on the field.</span>'}</div></div>
       <p class="small muted" style="margin:0">Drag players onto a position, or tap a player and then tap a position. On a phone, hold a player for a moment before dragging. An orange border means the player doesn't usually play there.</p>`;
   }else{
@@ -702,9 +701,8 @@ function statsHTML(){
   const avgPct=Math.round(avg(rows.map(r=>r.pct)));
   const top=rows.filter(r=>r.came>0).slice(0,3);
   return `<section class="card">${head}
-    <div class="stats"><div class="stat"><b>${marked.length}</b><span class="small muted">trainings counted</span></div><div class="stat"><b>${avgPct}%</b><span class="small muted">average attendance</span></div>
-      <div class="stat"><b>${rows.reduce((s,r)=>s+r.noShow,0)}</b><span class="small muted">said yes, didn't come</span></div></div>
-    ${top.length?`<div class="small"><span class="eyebrow">Top attenders</span> ${top.map((r,i)=>`${['🥇','🥈','🥉'][i]} ${esc(r.m.name)} (${r.pct}%)`).join(' · ')}</div>`:''}
+    <p style="margin:0">Over ${marked.length} training${marked.length===1?'':'s'}, <b>${avgPct}%</b> of the team came on average.${(()=>{const ns=rows.reduce((s,r)=>s+r.noShow,0);return ns?` ${ns} time${ns===1?'':'s'} someone said yes and didn't come.`:''})()}</p>
+    ${top.length?`<p class="small" style="margin:0">Most regular: ${top.map(r=>`${esc(r.m.name)} (${r.pct}%)`).join(', ')}.</p>`:''}
     ${unmarked?`<p class="small muted" style="margin:0">${unmarked} training${unmarked>1?'s':''} in this period ${unmarked>1?"haven't been marked, so they don't":"hasn't been marked, so it doesn't"} count.</p>`:''}
     <div class="stat-table" role="table" aria-label="Attendance by member"><div class="st-row st-head" role="row"><span role="columnheader">Member</span><span role="columnheader">Came</span><span role="columnheader" title="Said yes but didn't come">No-shows</span><span role="columnheader">Late / early</span><span role="columnheader">Replied</span></div>
       ${rows.map(r=>`<div class="st-row" role="row"><span role="cell" class="st-name">${av(r.m,24)}${esc(r.m.name)}</span><span role="cell"><span class="st-bar"><i style="width:${r.pct}%"></i></span>${r.pct}% <span class="muted">(${r.came}/${marked.length})</span></span><span role="cell">${r.noShow||'–'}</span><span role="cell">${r.late||'–'}</span><span role="cell">${r.rep==null?'–':r.rep+'%'}</span></div>`).join('')}</div></section>`;
