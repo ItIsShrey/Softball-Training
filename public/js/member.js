@@ -69,7 +69,7 @@ function tgLoginHTML(){
   const btn=AL&&AL.failed?`<button class="primary tg-app" data-act="alRetry">Couldn't reach Telegram. Try again</button>`:AL?`<a class="btnlink tg-app" data-act="alGo" href="${esc(PHONE?AL.web:AL.app)}"${PHONE?'':' rel="noopener"'}>${TGICON}Log in with Telegram</a>`:`<button class="primary tg-app" disabled>Getting ready…</button>`;
   const steps=['Telegram opens a chat with the club bot.','Tap <b>Start</b>, then <b>Log me in</b>.','Come back here. You\'re in by yourself.'];
   return `<section class="card login hero">
-    <div class="hero-h"><span class="hero-tag">${NEXT==='coach'?'Coach view':'Welcome'}</span><h1 class="hero-date">${NEXT==='coach'?'Log in to the planner':'Log in'}</h1>
+    <div class="hero-h">${NEXT==='coach'?'<span class="hero-tag">Coach view</span>':''}<h1 class="hero-date">${NEXT==='coach'?'Log in to the planner':'Log in'}</h1>
       <p class="hero-sub">Reply to trainings, see your team and position, all in one place.</p></div>
     <div class="row">${btn}</div>
     ${waiting?`<div class="banner">In Telegram, tap <b>Start</b>, then <b>✅ Log me in</b>. This page carries on by itself.${PHONE?'':` Telegram didn't open? <a href="${esc(AL.web)}" target="_blank" rel="noopener">Open it in the browser</a>.`}</div>`
@@ -141,7 +141,7 @@ function turnoutHTML(key,yes,no,label,chipNote){
   const total=Object.keys(M.roster).length,none=Math.max(0,total-yes.length-no);
   const pc=n=>total?Math.round(n*100/total):0;
   const line=!yes.length&&!no?'<span class="muted">Nobody has replied yet</span>'
-    :`<span><b>${yes.length} ${label}</b>${chipNote.extra||''} · ${no} can't${none?` · ${none} haven't replied`:''}</span>`;
+    :`<span><b>${yes.length} ${label}</b>${chipNote.extra||''}${no?`, ${no} can't`:''}${none?`, ${none} haven't replied`:''}</span>`;
   return `<details class="turnout"${M.open[key]?' open':''} data-open="${esc(key)}"><summary><span class="going">${yes.length?`<span class="av-stack">${yes.slice(0,5).map(id=>avatar(M.roster[id],M.photos[id],28,id)).join('')}${yes.length>5?`<span class="av-more">+${yes.length-5}</span>`:''}</span>`:''}${line}</span>${total&&(yes.length||no)?`<span class="tbar" aria-hidden="true"><i class="g" style="width:${pc(yes.length)}%"></i><i class="b" style="width:${pc(no)}%"></i></span>`:''}</summary>
     <div class="going-list">${yes.map(id=>`<span class="chip">${avatar(M.roster[id],M.photos[id],24,id)}${esc(firstName(M.roster[id]))}${chipNote.of?chipNote.of(id):''}</span>`).join('')||'<span class="muted small">Nobody yet</span>'}</div></details>`;
 }
@@ -193,7 +193,7 @@ function trainingHTML(x,hero){
   // A folded card's header is the tap target that opens it, so it holds no link until it's open.
   const meta=`${shutFold?`<span>${ICON.pin}${place}</span>`:`<a class="maplink" href="${esc(mapUrl(MAPQ[x.venue]||((VENUES[x.venue]||x.venue)+', Singapore')))}" target="_blank" rel="noopener">${ICON.pin}${place}</a>`}<span>${ICON.clock}<i class="nw">${fmt(start)}–${fmt(end)}pm</i></span>`;
   const pill=st?`<span class="pill ${st==='no'?'bad':st==='yes'?'good':'warn'}">${esc(STATUS[st])}</span>`:'<span class="pill">No reply yet</span>';
-  const head=headHTML({hero,date:x.date,tag:hero?'Training · '+esc(whenLabel(x.date)):'Training',title:esc(whenLabel(x.date)),meta,pill,cal:shut?'':calBtn('t'+x.date)});
+  const head=headHTML({hero,date:x.date,tag:hero?'Next training':'',title:esc(whenLabel(x.date)),meta,pill,cal:shut?'':calBtn('t'+x.date)});
   const le=st==='late'||st==='early';
   const reply=shut?`<div class="mynote">Replies are closed for this training.${st?` You said: <b>${esc(STATUS[st])}</b>.`:''}</div>`
     :`<div class="rsvp r3" role="group" aria-label="Are you coming?">
@@ -262,7 +262,7 @@ function eventHTML(e,hero){
   const fold=!hero&&mine!=null&&!e.changedFrom,shutFold=fold&&!M.open['ce'+e.id];
   const meta=`${e.venue?shutFold?`<span>${ICON.pin}${esc(e.venue)}</span>`:`<a class="maplink" href="${esc(mapUrl(e.venue+', Singapore'))}" target="_blank" rel="noopener">${ICON.pin}${esc(e.venue)}</a>`:''}<span>${ICON.clock}<span>${soon&&!hero?esc(wl)+', ':''}<i class="nw">${span(e.start,e.end)}</i></span></span>${e.cost?`<span>${ICON.cost}${esc(e.cost)}</span>`:''}`;
   const pill=mine===true?'<span class="pill good">Going</span>':mine===false?`<span class="pill bad">Can't go</span>`:'<span class="pill">No reply yet</span>';
-  const head=headHTML({hero,date:e.date,tag:hero?esc(label)+' · '+esc(pretty(e.date)):`<span class="ev-tag ev-${esc(e.type)}">${esc(label)}</span>`,title:esc(e.title||label),heroTitle:esc(e.title||label),meta,pill,cal:shut?'':calBtn('e'+e.id)});
+  const head=headHTML({hero,date:e.date,tag:hero?'Next up: '+esc(label.toLowerCase()):`<span class="ev-tag ev-${esc(e.type)}">${esc(label)}</span>`,title:esc(e.title||label),heroTitle:esc(e.title||label),meta,pill,cal:shut?'':calBtn('e'+e.id)});
   const body=`${changedHTML(e,v=>v)}
     ${notes?`<div class="ev-notes">${notes}</div>`:''}
     ${shut?`<div class="mynote">Replies are closed for this event.</div>`:`<div class="rsvp" role="group" aria-label="Are you going?">

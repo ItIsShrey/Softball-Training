@@ -55,7 +55,7 @@ p{margin:0}
 a{color:var(--field)}
 .muted{color:var(--muted)}
 .small{font-size:13px}
-.eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.eyebrow{font-size:13px;font-weight:700;text-transform:none;color:var(--muted)}
 
 /* ---------- Header ---------- */
 .top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:linear-gradient(180deg,var(--head),var(--head2));color:#fff;box-shadow:inset 0 -3px 0 var(--accent),0 1px 0 rgb(0 0 0 / .08)}
@@ -76,7 +76,7 @@ a{color:var(--field)}
 .top .wrap>.ghost,.top .ghost{color:#fff}
 
 /* ---------- Cards and layout ---------- */
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:18px;display:grid;gap:14px;min-width:0;box-shadow:var(--shadow)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:18px;display:grid;gap:14px;min-width:0}
 .card-h{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .cols{display:grid;gap:16px}
 @media (min-width:880px){.cols{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}}
@@ -195,7 +195,7 @@ details[open] summary{margin-bottom:8px}
 .rtable{overflow-x:auto}
 .rtable table{border-collapse:collapse;width:100%;font-size:13px;min-width:300px}
 .rtable th,.rtable td{text-align:left;padding:6px 8px;border-top:1px solid var(--line)}
-.rtable th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.rtable th{font-size:12.5px;text-transform:none;color:var(--muted)}
 .tdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px;background:var(--tc)}
 .tdot.t0{background:var(--ta)} .tdot.t1{background:var(--tb)}
 .addbar{display:flex;gap:8px;flex-wrap:wrap}
@@ -225,7 +225,7 @@ details[open] summary{margin-bottom:8px}
 .dragghost{position:fixed;z-index:30;pointer-events:none;transform:translate(-50%,-120%);background:var(--field);color:var(--field-ink);padding:5px 11px;border-radius:999px;font-size:14px;font-weight:600;box-shadow:var(--shadow-lg)}
 .ltable{width:100%;border-collapse:collapse;font-size:14px}
 .ltable td,.ltable th{padding:6px;border-top:1px solid var(--line);text-align:left;vertical-align:middle}
-.ltable th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.ltable th{font-size:12.5px;text-transform:none;color:var(--muted)}
 .ltable td:first-child{font-family:var(--display);font-weight:700;font-size:15px;color:var(--field);width:44px}
 .ltable select{padding:6px 8px;min-height:36px}
 .order{display:grid;gap:4px;counter-reset:bo}
@@ -248,7 +248,7 @@ details[open] summary{margin-bottom:8px}
 /* ---------- Calendar (coach) ---------- */
 .plan-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .cal-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
-.cal-h{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:center;padding-bottom:2px}
+.cal-h{font-size:12.5px;font-weight:700;text-transform:none;color:var(--muted);text-align:center;padding-bottom:2px}
 .cd{position:relative;aspect-ratio:1/1;min-height:40px;border:1px solid transparent;border-radius:10px;background:var(--sunk);color:var(--ink);padding:5px 6px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;font-weight:500;overflow:hidden}
 .cd:hover{border-color:var(--line2)}
 .cd.blank{border:0;background:transparent}
@@ -275,7 +275,7 @@ details[open] summary{margin-bottom:8px}
 :root{--ev-tournament:#b8860b;--ev-friendly:#2a7de1;--ev-social:#c2417a}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--ev-tournament:#e0b84f;--ev-friendly:#6aa8ff;--ev-social:#f07aac}}
 :root[data-theme="dark"]{--ev-tournament:#e0b84f;--ev-friendly:#6aa8ff;--ev-social:#f07aac}
-.ev-tag{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:2px 8px;color:color-mix(in srgb,var(--ev,var(--muted)) 72%,var(--ink));background:color-mix(in srgb,var(--ev,var(--muted)) 14%,transparent)}
+.ev-tag{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;text-transform:none;border-radius:999px;padding:2px 8px;color:color-mix(in srgb,var(--ev,var(--muted)) 72%,var(--ink));background:color-mix(in srgb,var(--ev,var(--muted)) 14%,transparent)}
 .ev-tournament{--ev:var(--ev-tournament)} .ev-friendly{--ev:var(--ev-friendly)} .ev-social{--ev:var(--ev-social)}
 .ev-card{border-top:4px solid var(--ev,var(--line))}
 .cd-ev{position:absolute;top:6px;right:6px;display:flex;gap:2px}
@@ -362,7 +362,7 @@ button.primary.danger:hover{background:var(--bad);filter:brightness(1.08)}
 .sess-sum .sum-main{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;flex:1 1 320px;min-width:0}
 .sess-sum h2{margin:0}
 .sess-sum .sum-act{display:flex;gap:8px;flex-wrap:wrap}
-.sess-sum .sum-act button{flex:1 1 160px;min-height:44px}
+.sess-sum .sum-act button{flex:0 0 auto;min-height:44px}
 .sess-sum .post-note{flex-basis:100%}
 .sess-sum .post-row{flex-basis:100%;margin:0}
 b.num{font-variant-numeric:tabular-nums}
@@ -416,11 +416,15 @@ b.num{font-variant-numeric:tabular-nums}
 .tag.warn{background:var(--warn-bg);color:var(--warn)}
 .roster .go{width:16px;height:16px;color:var(--muted)}
 .sumstrip{padding:14px 16px}
-.sumstrip .stats{grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:10px 16px}
-.sumstrip .stat b{font-size:20px}
+.sumstrip{gap:0}
 
 button.danger.outline{border-color:color-mix(in srgb,var(--bad) 55%,transparent);color:var(--bad);background:transparent}
 button.danger.outline:hover{background:var(--bad-bg);border-color:var(--bad)}
 .ex-add select{flex:1 1 200px;width:auto}
 .drills-only{max-width:760px}
 .banner a{display:inline-flex;align-items:center;min-height:36px}
+
+/* Lists inside a card sit flat on it: one box, not a box in a box. */
+.card .list{border:0;border-radius:0;background:none;overflow:visible}
+.card .list>.li{padding-inline:2px}
+.warn-txt{color:var(--warn);font-weight:600}
